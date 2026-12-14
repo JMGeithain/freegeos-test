@@ -22,8 +22,49 @@
  *
  ***********************************************************************/
 
+/*
+ * So liest sich diese Datei
+ *
+ * Diese eine GOC-Datei enthält das ganze Programm. Von oben nach unten:
+ * Konstanten und Maschinencode-Hilfen, Datentypen, die drei eigenen
+ * Klassen, globale Zustände, die Ressourcen mit Fenstern, Menüs und
+ * allen sichtbaren Texten, danach Hilfsfunktionen, das Auslesen des
+ * Rechners, der Aufbau der Berichtszeilen, das Zeichnen der zehn
+ * Seiten, Schriften- und Klangseite, Bericht als Text, Leistungs-
+ * messung, Druck und ganz unten die Methoden (Nachrichtenhandler).
+ *
+ * Der eigentliche Ablauf beginnt unten bei MSG_GEN_PROCESS_OPEN_
+ * APPLICATION: Texte und Zahlenformate vorbereiten, danach öffnet
+ * die Oberklasse das Fenster. Gezeichnet wird in MSG_VIS_DRAW über
+ * DrawAll; Tasten und Maus landen in den GTPageClass-Methoden.
+ *
+ * Zwei Fassungen derselben Datei: quelle-utf8/gtsfree.goc ist die
+ * les- und bearbeitbare UTF-8-Fassung (echte Umlaute). GTSFree/
+ * gtsfree.goc ist dieselbe Datei im GEOS-Zeichensatz (Mac Roman),
+ * wie sie das SDK übersetzt. tools/to_geos.sh erzeugt die zweite
+ * aus der ersten per iconv (UTF-8 nach MACINTOSH) und überschreibt
+ * dabei nur GTSFree/gtsfree.goc; aufgerufen wird es aus tools/,
+ * weil es mit relativen Pfaden ../quelle-utf8 und ../GTSFree arbeitet.
+ * Wer hier etwas ändert, ändert also die UTF-8-Fassung und wandelt
+ * danach um, statt beide Fassungen getrennt zu pflegen.
+ *
+ * GOC-Kurzfassung: @class/@message deklarieren Klassen und eigene
+ * Nachrichten, @object beschreibt Objekte in Ressourcen, @method ist
+ * der Handler zu einer Nachricht, @call ruft ein Objekt sofort auf
+ * und wartet auf die Antwort, @send stellt die Nachricht in die
+ * Warteschlange, @callsuper ruft die Oberklasse. MSG_... sind die
+ * Nachrichten selbst. Ein GState (gs/gstate) bündelt Zeichen-
+ * zustand wie Farbe, Schrift, Ausschnitt und Transformation.
+ */
 @include <stdapp.goh>
 
+/*
+ * Die @include-Zeilen holen GOC-Klassendefinitionen (Textobjekt für
+ * die Zwischenablage, Hilfe), die #include-Zeilen normale C-Köpfe:
+ * Systemstatistik, Geode- und Zeitabfragen, Disketten/Dateien,
+ * GEOS.INI (initfile), Ländereinstellungen (localize), Grafik-
+ * zustände (gstring), Schriften (font) und Sound-Bibliothek.
+ */
 @include <Objects/vTextC.goh>
 @include <Objects/helpCC.goh>
 #include <Ansi/stdio.h>
@@ -44,11 +85,22 @@
  *              Konstanten
  ***********************************************************************/
 
+/*
+ * Versionsangabe für Anzeige und Bericht; PAGE_W/PAGE_H sind die
+ * Entwurfsgröße der Seite in Bildpunkten (640 x 460). Alles wird in
+ * diesen Seitenkoordinaten gezeichnet und erst beim Zeichnen auf
+ * die Fenstergröße skaliert (siehe ComputeLayout/DrawAll).
+ */
 #define APP_VERSION     "1.1"
 
 #define PAGE_W          640
 #define PAGE_H          460
 
+/*
+ * Seitennummern 0 bis 9 in Reiterreihenfolge; sie stehen zugleich
+ * in curPage, scrollPos und den Berichtszeilen (RR_page). Die
+ * Tasten 1 bis 9 und 0 wählen dieselben Seiten in dieser Folge.
+ */
 /* Seiten */
 #define PG_UEBERSICHT   0
 #define PG_SYSTEM       1
@@ -63,6 +115,11 @@
 
 /* Hilfedatei in USERDATA\HELP (GEOS-Name, in GeoWrite erstellt) */
 #define HELP_FILE       "FGTest Hilfe"
+/*
+ * Zehn Reiter, aber nur die ersten sechs Seiten (Übersicht bis
+ * Leistung) bilden den Bericht für Speichern, Kopieren und Drucken;
+ * Grafik, Eingabe, Schriften und Klang sind reine Vorführseiten.
+ */
 #define NUM_TABS        10
 #define NUM_REPORT      6       /* Seiten 0-5 bilden den Bericht */
 
@@ -78,6 +135,14 @@
  * ist das Fenster kleiner, erscheinen Rollbalken */
 #define MIN_SCALE       0x10000L        /* 1,0 = 640 x 460 */
 
+/*
+ * Feste Geometrie der Entwurfsseite: Titelbalken oben, darunter die
+ * Reiterleiste, dann das Inhaltsfeld bis BODY_BOTTOM und die Fuß-
+ * zeile. ROW_H ist die Zeilenhöhe der Berichtstabellen, VIS_ROWS
+ * die Zahl gleichzeitig sichtbarer Zeilen; VALUE_X (weiter unten)
+ * ist die Spalte, in der die Werte beginnen. Alle Zahlen sind
+ * Bildpunkte der 640 x 460 großen Entwurfsseite.
+ */
 /* Bildaufbau */
 #define TITLE_H         30
 #define TAB_Y           36
@@ -90,6 +155,12 @@
 #define ROW_Y           (BODY_TOP + 6)
 #define VIS_ROWS        ((BODY_BOTTOM - 6 - ROW_Y) / ROW_H)
 
+/*
+ * Schriftenseite: höhere Zeilen (Muster in eigener Schrift), Liste
+ * unter Titel und Spaltenköpfen. Die Obergrenzen begrenzen die
+ * festen Puffer: höchstens 200 Schriften, 8 Bitmapgrößen je Schrift
+ * und 40 nicht geladene TrueType-Dateien werden gemerkt.
+ */
 /* Seite Schriften */
 #define FONT_ROW_H      22
 #define FONT_LIST_Y     (ROW_Y + 38)    /* unter Titel und Spaltenkoepfen */
@@ -98,6 +169,11 @@
 #define MAX_FONT_SIZES  8
 #define MAX_TTF_MISSING 40
 
+/*
+ * Klangseite: SONG_MAX begrenzt die Ereignisliste songBuf, die
+ * KL_-Werte legen die zwei Reihen mit je vier Knöpfen fest
+ * (Abspielen oben, Instrument unten).
+ */
 /* Seite Klang */
 #define SONG_MAX        300
 #define KL_BTN_W        146
@@ -106,6 +182,11 @@
 #define KL_ROW2_Y       284
 #define VALUE_X         240
 
+/*
+ * Knopf unten rechts auf der Leistungsseite; B_TICKS ist die
+ * Messdauer je Einzeltest in Timer-Ticks (60 Ticks sind eine
+ * Sekunde, also etwa eine halbe Sekunde je Test).
+ */
 /* Leistungsseite */
 #define BTN_LEFT        480
 #define BTN_TOP         (BODY_BOTTOM - 30)
@@ -113,6 +194,12 @@
 #define BTN_BOTTOM      (BODY_BOTTOM - 8)
 #define B_TICKS         30      /* je Test etwa 0,5 Sekunden */
 
+/*
+ * Malfläche rechts unten auf der Eingabeseite. points merkt bis zu
+ * 1000 Mauspositionen; STROKE_BREAK (-1) trennt zwei Striche, weil
+ * echte Seitenkoordinaten nie negativ sind. MAX_KEYS begrenzt die
+ * Liste der zuletzt gedrückten Tasten.
+ */
 /* Eingabeseite: Malflaeche */
 #define PAD_LEFT        330
 #define PAD_TOP         246
@@ -122,6 +209,11 @@
 #define STROKE_BREAK    (-1)
 #define MAX_KEYS        12
 
+/*
+ * Der Bericht besteht aus höchstens 120 Zeilen mit kurzer Beschrif-
+ * tung und Wert; RK_ROW ist eine normale Zeile, RK_HEAD eine
+ * Überschrift. Längere Texte werden beim Eintragen abgeschnitten.
+ */
 /* Bericht */
 #define MAX_ROWS        120
 #define LABEL_LEN       32
@@ -129,6 +221,11 @@
 #define RK_ROW          0
 #define RK_HEAD         1
 
+/*
+ * Druckseitenmaß in Punkt (595 x 842 ist A4), Rand rundum 40 Punkt.
+ * Der Druck zeichnet mit eigenen Koordinaten, nicht mit der
+ * skalierten Bildschirmseite.
+ */
 /* Druck (Einheit Punkt, A4) */
 #define PR_W            595
 #define PR_H            842
@@ -144,6 +241,13 @@
  * Rueckgabe in BX: 0 = 80386, 1 = 80486 ohne CPUID, 2 = CPUID vorhanden.
  * Nur aufrufen, wenn der Kernel mindestens einen 80386 meldet.
  *   cli / pushfd / pop eax / mov ecx,eax / xor eax,40000h (AC) / ...
+ */
+/*
+ * Die Bytefolgen sind von Hand hingeschriebener Maschinencode, den
+ * Watcom über #pragma aux als Funktionsrumpf einsetzt. Zuerst wird
+ * das AC-Bit (40000h) in EFLAGS umgekehrt: bleibt es, ist es ein
+ * 486er; danach ebenso das ID-Bit (200000h) für CPUID. cli/sti
+ * sperren Interrupts während des Flagtests. Ergebnis siehe oben.
  */
 extern word Cpu386Probe(void);
 #pragma aux Cpu386Probe = \
@@ -172,6 +276,12 @@ extern word Cpu386Probe(void);
  *   shl edx,16 / movzx eax,ax / or eax,edx / xor ecx,ecx / cpuid /
  *   mov es:[di],eax / mov es:[di+4],ebx / mov es:[di+8],ecx / mov es:[di+12],edx
  */
+/*
+ * Setzt aus hi:lo die 32-Bit-Funktionsnummer in EAX, löscht ECX,
+ * führt CPUID aus und schreibt EAX, EBX, ECX, EDX in dieser
+ * Reihenfolge nach out[0..3]. Aufrufer müssen vorher per
+ * Cpu386Probe geprüft haben, dass CPUID überhaupt existiert.
+ */
 extern void CpuidRaw(dword *out, word lo, word hi);
 #pragma aux CpuidRaw = \
     0x66 0xc1 0xe2 0x10 \
@@ -189,12 +299,22 @@ extern void CpuidRaw(dword *out, word lo, word hi);
 /* Text aus der Ressource StringsUI (bleibt waehrend der Laufzeit gesperrt) */
 #define STR(o) ((char *) LMemDeref(o))
 
+/*
+ * Baut aus Segment und Offset einen fernen Zeiger (Segment in die
+ * oberen 16 Bit). Damit liest das Programm BIOS- und DOS-Speicher
+ * direkt, zum Beispiel das BIOS bei F000:0000. Nur lesend nutzen.
+ */
 #define FARPTR(seg, off) ((byte *) ((((dword) (seg)) << 16) | (word) (off)))
 
 /***********************************************************************
  *              Datentypen
  ***********************************************************************/
 
+/*
+ * Eine Berichtszeile: zu welcher Seite sie gehört, ob Überschrift
+ * oder Zeile, Beschriftung links und Wert rechts. BuildReport
+ * füllt rows[], Zeichnen, Textbericht und Druck lesen nur daraus.
+ */
 typedef struct {
     byte    RR_page;
     byte    RR_kind;
@@ -202,6 +322,10 @@ typedef struct {
     char    RR_value[VALUE_LEN];
 } ReportRow;
 
+/*
+ * Ein Punkt eines Mausstrichs auf der Malfläche, in Seiten-
+ * koordinaten; SP_x = STROKE_BREAK markiert einen Strichanfang.
+ */
 typedef struct {
     sword   SP_x;
     sword   SP_y;
@@ -223,12 +347,23 @@ typedef struct {
     char    TM_family[32];
 } TtfMissing;
 
+/*
+ * Ein Eintrag der Tastenliste: laufende Nummer, Zeichencode (CX)
+ * und die Flags (DL/DH) genau so, wie MSG_META_KBD_CHAR sie liefert.
+ */
 typedef struct {
     word    KE_nr;
     word    KE_char;
     word    KE_flags;
 } KeyEntry;
 
+/*
+ * HwInfo sammelt alles, was die Detect...-Funktionen einmalig
+ * auslesen: Prozessor, BIOS/Emulator, DOS, Speicher und Video.
+ * BuildReport macht daraus die anzeigbaren Zeilen; hwDone sagt,
+ * ob schon ausgelesen wurde. Zeichenketten sind fest groß und
+ * werden beim Füllen begrenzt, damit nichts überläuft.
+ */
 typedef struct {
     /* Prozessor */
     word    cpu;                /* Klasse: 0..4, 5, 6, 15 */
@@ -285,16 +420,33 @@ typedef struct {
  *              Klassen
  ***********************************************************************/
 
+/*
+ * GTProcessClass ist die Prozessklasse der Anwendung (in der .gp-
+ * Datei als class eingetragen). Die zwei eigenen Nachrichten
+ * kommen aus dem Menü Datei: Bericht speichern und kopieren.
+ * @message deklariert nur die Nachricht, der Handler steht unten.
+ */
 @class GTProcessClass, GenProcessClass;
     @message void MSG_GT_PROCESS_SAVE_REPORT();
     @message void MSG_GT_PROCESS_COPY_REPORT();
 @endc;
 
 /* Content: leitet die Tastatur an die Seite weiter */
+/*
+ * Der Inhalt der GenView: meldet Fensteröffnung und Größen-
+ * änderungen und reicht Tastatur an die Seite weiter.
+ */
 @class GTContentClass, VisContentClass;
 @endc;
 
 /* Die Seite: eigene Vis-Klasse mit Mausgriff (wie im Original) */
+/*
+ * Die Seite selbst ist ein eigenes Vis-Objekt: Sie zeichnet alles
+ * selbst und fängt Maus und Tastatur. Eigene Nachrichten: Seite
+ * aus dem Menü wählen, Seite setzen, messen, Hilfe, Info, Status-
+ * text in der Fußzeile und Taste. GTPI_drawing ist die einzige
+ * Instanzvariable: TRUE, solange mit gedrückter Maus gemalt wird.
+ */
 @class GTPageClass, VisClass;
     @message (GEN_ITEM_GROUP_APPLY_MSG) MSG_GT_PAGE_MENU_PAGE;
     @message void MSG_GT_PAGE_SET_PAGE(word page);
@@ -306,6 +458,11 @@ typedef struct {
     @instance byte GTPI_drawing = 0;
 @endc;
 
+/*
+ * @classdecl erzeugt die Klassendaten für den Linker; neverSaved
+ * heißt: Der Prozesszustand wird nicht in einer Zustandsdatei
+ * gesichert, das Programm startet immer frisch.
+ */
 @classdecl GTProcessClass, neverSaved;
 @classdecl GTContentClass;
 @classdecl GTPageClass;
@@ -314,23 +471,52 @@ typedef struct {
  *              Globale Variablen (dgroup)
  ***********************************************************************/
 
+/*
+ * Globale Zustände in der dgroup (festes Datensegment). Weil es
+ * genau ein Fenster und eine Seite gibt, liegen Seiten-, Roll- und
+ * Messzustände hier statt in Instanzvariablen. hw/hwDone: die
+ * einmalig ausgelesenen Rechnerdaten.
+ */
 static HwInfo       hw;
 static Boolean      hwDone      = FALSE;
 
+/*
+ * Die fertigen Berichtszeilen aller sechs Berichtsseiten und ihre
+ * Anzahl; BuildReport baut sie bei Bedarf neu (Datum, Fenster-
+ * größe und Messwerte ändern sich ja).
+ */
 static ReportRow    rows[MAX_ROWS];
 static word         numRows     = 0;
 
+/*
+ * curPage: sichtbare Seite; lastTab: zuletzt gewählter Reiter
+ * (wird mitgeführt, auch wenn per Taste gewechselt wird);
+ * scrollPos: Rollposition je Seite, damit jede Seite ihre Stelle
+ * behält; statusMsg ersetzt zeitweise den Fußzeilentext, NULL
+ * heißt: normaler Hinweistext der Seite.
+ */
 static word         curPage     = PG_UEBERSICHT;
 static word         lastTab     = PG_UEBERSICHT;
 static word         scrollPos[10];
 static const char  *statusMsg   = NULL;
 
+/*
+ * Bildschirm- und Fenstergröße in Bildpunkten, von MSG_VIS_DRAW
+ * über UpdateWindowSizes gepflegt; sie stehen im Bericht.
+ */
 static word         screenW     = 0, screenH = 0;
 static word         winW        = 0, winH    = 0;
 
 /* Die Seite ist fuer 640 x 460 entworfen und wird auf die Fenstergroesse
  * skaliert (Schrift wird mit groesser). gScale als WWFixed. */
 static WWFixedAsDWord gScale    = 0x10000L;
+/*
+ * gOffX/gOffY verschieben die skalierte Seite im Dokument
+ * (waagerecht zentriert, senkrecht oben). screenFont wechselt
+ * zwischen Esquire und URW Sans, docW/docH ist die Dokumentgröße
+ * für die Rollbalken, viewW/viewH die sichtbare Ansichtsgröße,
+ * displayType der Farbmodus des Bildschirms (für ColorModeText).
+ */
 static sword        gOffX       = 0;
 static sword        gOffY       = 0;
 static FontID       screenFont  = FID_ESQUIRE;
@@ -339,20 +525,43 @@ static word         docH        = PAGE_H;
 static word         viewW       = 0, viewH = 0;
 static byte         displayType = 0;
 
+/*
+ * Messwerte der Leistungsseite: Rechtecke, Texte, Ellipsen,
+ * Bitmaps und Speicherblöcke je Sekunde. benchDone sagt, ob schon
+ * gemessen wurde; fSink nimmt das Gleitkomma-Ergebnis auf, damit
+ * der Compiler die Rechnung nicht als nutzlos wegwirft (volatile).
+ */
 /* Leistung */
 static Boolean      benchDone   = FALSE;
 static word         bRect, bText, bEll, bBmp, bMem;
 static dword        bFloat;                 /* Gleitkomma-Operationen/s */
 static volatile double fSink;
 
+/*
+ * Zähler für die Eingabeseite: wie oft das Rad bewegt wurde und
+ * die Summe der Schritte; auf anderen Seiten rollt das Rad nur.
+ */
 /* Mausrad */
 static word         wheelCount  = 0;
 static sword        wheelSum    = 0;
 
 /* Laendereinstellungen (Voreinstellungen von FreeGEOS) */
+/*
+ * Tausender- und Dezimaltrennzeichen aus den FreeGEOS-Vorein-
+ * stellungen; die Startwerte sind nur Rückfall, bis die
+ * Öffnungsmethode sie ersetzt. FmtNum/FmtKB/FmtDec1 nutzen sie.
+ */
 static char         thouSep     = '.';
 static char         decSep      = ',';
 
+/*
+ * Schriftenliste in einem eigenen Speicherblock (Handle, weil sie
+ * nicht in die dgroup passt): erst FontEnumStruct je Schrift,
+ * dahinter FontExtra und die nicht geladenen TTF-Dateien; die
+ * Makros FONT_EXTRA/TTF_MISSING rechnen die Bereiche aus.
+ * fontBlock wird einmal geladen (LoadFonts) und beim Schließen
+ * freigegeben; NullHandle heißt: noch nicht geladen.
+ */
 /* Schriften */
 static MemHandle    fontBlock   = NullHandle;
 static word         numFonts    = 0;
@@ -361,6 +570,14 @@ static word         numTtfMissing = 0;      /* davon nicht geladen */
 static Boolean      ttfDriver   = FALSE;    /* truetype.drvr geladen */
 /* fontBlock: FontEnumStruct[MAX_FONT_LIST], dahinter FontExtra[MAX_FONT_LIST] */
 
+/*
+ * songBuf ist die Ereignisliste für die Sound-Bibliothek,
+ * musicHandle das angemeldete Musikstück (NullHandle: keins),
+ * instrument/instrSel das gewählte Instrument und sein Knopf,
+ * soundStatus die Zeile unter den Knöpfen. Darunter stehen die
+ * Datei-Messwerte, der Zufallsstartwert für Rnd und benchSink,
+ * der Schleifenergebnisse aufnimmt (volatile gegen Wegwerfen).
+ */
 /* Klang */
 static word         songBuf[SONG_MAX];
 static MemHandle    musicHandle = NullHandle;
@@ -371,6 +588,12 @@ static dword        bFileW, bFileR;
 static word         randSeed    = 12345;
 static volatile word benchSink;
 
+/*
+ * Zustand der Eingabeseite: gemalte Punkte, Tastenliste mit
+ * laufender Nummer, Mausposition, letzter Klick (-1: noch keiner),
+ * Zähler für Klicks, Loslassen (END) und Ziehen (DRAG) sowie die
+ * letzten Tastenflags BP. Alles nur Anzeige, nichts wird gespeichert.
+ */
 /* Eingabe */
 static StrokePoint  points[MAX_POINTS];
 static word         numPoints   = 0;
@@ -382,17 +605,33 @@ static sword        clickX = -1, clickY = -1;
 static word         clicks = 0, ends = 0, drags = 0;
 static word         lastBP = 0;
 
+/*
+ * Statische Puffer für die VESA-BIOS-Antworten: 512 Byte für die
+ * allgemeine Auskunft (Funktion 4F00h), 256 Byte für den Modus
+ * (4F01h). Das BIOS schreibt direkt hier hinein.
+ */
 /* Puffer fuer VESA-Abfragen */
 static byte         vbeInfo[512];
 static byte         vbeMode[256];
 
 /* Programmsymbol als Bitmap (aus GTS1ICON.PCX) */
+/*
+ * Das Programmsymbol als Bitmap-Array iconBitmap, aus dem PCX
+ * erzeugt; es erscheint im Titelbalken, auf der Grafikseite und
+ * als Bitmap-Testobjekt der Leistungsmessung.
+ */
 #include "gtsicon.h"
 
 /***********************************************************************
  *              Texte (aus tools/texts_de.txt des Originals)
  ***********************************************************************/
 
+/*
+ * Zeiger auf die Texte in der StringsUI-Ressource, von InitStrings
+ * gefüllt: Reiternamen, Fußzeilen je Seite und die IBM-Modell-
+ * namen zum Modell-Byte. Die Texte selbst stehen als @chunk in
+ * der Ressource, damit sie im ResEdit übersetzbar bleiben.
+ */
 static const char *tabNames[NUM_TABS];
 
 static const char *footTexts[10];
@@ -406,8 +645,20 @@ static const char *modelNames[8];
  *              Application-Ressource
  ***********************************************************************/
 
+/*
+ * Ressourcen sind die im .geo mitgelieferten Objekt- und Daten-
+ * blöcke; @start/@end begrenzen sie, die .gp-Datei meldet sie an.
+ * AppResource enthält das Anwendungsobjekt.
+ */
 @start AppResource;
 
+/*
+ * GTApp: Monikerliste (Text plus drei Symbolgrößen für GeoManager
+ * und Titelleiste), GTPrimary als einziges Kindfenster. Die
+ * gcnList-Einträge melden das Hauptfenster und die Drucksteuerung
+ * bei den globalen Benachrichtigungslisten an, damit Fenster-
+ * verwaltung und Drucken sie finden; dazu Hilfedatei-Name.
+ */
 @object GenApplicationClass GTApp = {
     GI_visMoniker = list { @GTTextMoniker, @GTLargeIconMoniker,
                            @GTSmallIconMoniker, @GTMiniIconMoniker };
@@ -420,6 +671,9 @@ static const char *modelNames[8];
     ATTR_GEN_HELP_FILE = "FGTest Hilfe";
 }
 
+/*
+ * Der Textmoniker ist der Programmname, wo kein Symbol passt.
+ */
 @visMoniker GTTextMoniker = "FreeGEOS Test";
 
 @end AppResource;
@@ -428,11 +682,22 @@ static const char *modelNames[8];
  *              Programmsymbol (aus GTS1ICON.PCX, tools/pcx2goc.py)
  ***********************************************************************/
 
+/*
+ * Reine Datenressource mit den Symbol-Monikern und dem Info-Logo
+ * aus den .goh-Dateien; data heißt: keine Objekte, nur Daten.
+ */
 @start ICONRESOURCE, data;
 @include "gtsicon.goh"
 @include "gtsaboutlogo.goh"
 @end ICONRESOURCE;
 
+/*
+ * Alle sichtbaren Texte als @chunk in einer eigenen, schreib-
+ * geschützten Ressource. STR(@Str...) holt zur Laufzeit den
+ * Zeiger darauf; die Ressource bleibt die ganze Laufzeit gesperrt
+ * (siehe Öffnen/Schließen), damit die Zeiger gültig bleiben.
+ * Formattexte mit %s/%u werden mit sprintf gefüllt.
+ */
 @start StringsUI, data;
 
 /* Alle sichtbaren Texte des Programms - im ResEdit uebersetzbar. */
@@ -690,8 +955,18 @@ static const char *modelNames[8];
  *              Interface-Ressource
  ***********************************************************************/
 
+/*
+ * Interface-Ressource: Hauptfenster mit Menüs, Drucksteuerung,
+ * Info-Dialog und der Ansicht. Diese Objekte baut die UI selbst;
+ * das Programm reagiert nur auf ihre Nachrichten.
+ */
 @start Interface;
 
+/*
+ * Hauptfenster: Kinder sind Datei- und Seite-Menü, die Ansicht und
+ * der Info-Dialog. Startet maximiert, sonst 80 Prozent des
+ * Desktops und zentriert; Hilfekontext TOC für das Fragezeichen.
+ */
 @object GenPrimaryClass GTPrimary = {
     GI_comp = @GTFileMenu, @GTPageMenu, @GTView, @GTAboutDialog;
     /* passt sich an den Desktop an: maximiert starten, sonst 80 % */
@@ -705,6 +980,11 @@ static const char *modelNames[8];
 
 /* ---------- Menü Datei ---------- */
 
+/*
+ * Menü Datei als Popup: Speichern/Kopieren-Gruppe, Drucksteuerung,
+ * Neu messen und Info-Gruppe. GA_KBD_SEARCH_PATH lässt die UI
+ * Tastaturkürzel in diesem Menü suchen.
+ */
 @object GenInteractionClass GTFileMenu = {
     GI_attrs = @default | GA_KBD_SEARCH_PATH;
     GI_comp = @GTFileGroup, @GTPrintControl, @GTMeasureTrigger, @GTInfoGroup;
@@ -717,6 +997,11 @@ static const char *modelNames[8];
     GII_visibility = GIV_SUB_GROUP;
 }
 
+/*
+ * Ein GenTrigger sendet beim Anklicken seine Nachricht an sein
+ * Ziel: hier an den Prozess (process), der speichert bzw. kopiert.
+ * Der Buchstabe im Moniker ist das unterstrichene Kürzel.
+ */
 @object GenTriggerClass GTSaveTrigger = {
     GI_visMoniker = 'B', "Bericht speichern";
     GTI_destination = process;
@@ -729,6 +1014,13 @@ static const char *modelNames[8];
     GTI_actionMsg = MSG_GT_PROCESS_COPY_REPORT;
 }
 
+/*
+ * Die Drucksteuerung zeigt den Druckdialog und fragt den Prozess
+ * nach Dokumentname und Druckbeginn (MSG_PRINT_... unten). Die
+ * Attribute: keine Seitenwahl/Prüfung, aber Programm als beschäftigt
+ * markieren und Fortschritt je Seite zeigen. PCI_docSizeInfo
+ * meldet A4 mit den Rändern aus den PR_-Konstanten.
+ */
 @object PrintControlClass GTPrintControl = {
     GI_states = @default | GS_ENABLED;
     PCI_attrs = (@default & ~(PCA_PAGE_CONTROLS | PCA_VERIFY_PRINT))
@@ -739,6 +1031,10 @@ static const char *modelNames[8];
                         { PR_MARGIN, PR_MARGIN, PR_MARGIN, PR_MARGIN } };
 }
 
+/*
+ * Neu messen geht direkt an die Seite, nicht an den Prozess, weil
+ * dort gezeichnet und gemessen wird. Info öffnet den Dialog.
+ */
 @object GenTriggerClass GTMeasureTrigger = {
     GI_visMoniker = 'N', "Neu messen";
     GTI_destination = @GTPage;
@@ -759,6 +1055,11 @@ static const char *modelNames[8];
 
 /* ---------- Info-Fenster (wie in GeoMoorhuhn lite) ---------- */
 
+/*
+ * Modaler Info-Dialog: Name, Version, Logo, Copyright und OK.
+ * GIA_NOT_USER_INITIATABLE heißt: nur das Programm öffnet ihn,
+ * nicht der Benutzer über die Fensterliste.
+ */
 @object GenInteractionClass GTAboutDialog = {
     GI_visMoniker = "Info über FreeGEOS Test";
     GI_comp = @GTAboutLine1, @GTAboutLine2, @GTAboutLogoGlyph,
@@ -783,6 +1084,10 @@ static const char *modelNames[8];
 @object GenGlyphClass GTAboutLine5 = {
     GI_visMoniker = "Johannes Möller, Syhra";
 }
+/*
+ * OK schließt den Dialog (GA_SIGNAL_INTERACTION_COMPLETE) und ist
+ * die Voreinstellung für die Eingabetaste.
+ */
 @object GenTriggerClass GTAboutOK = {
     GI_visMoniker = "OK";
     GI_attrs = @default | GA_SIGNAL_INTERACTION_COMPLETE;
@@ -792,6 +1097,11 @@ static const char *modelNames[8];
 
 /* ---------- Menü Seite ---------- */
 
+/*
+ * Menü Seite: eine Auswahlgruppe mit einem Eintrag je Seite. Die
+ * Gruppe meldet jede Auswahl mit MSG_GT_PAGE_MENU_PAGE an die
+ * Seite; GII_identifier ist dabei die Seitennummer.
+ */
 @object GenInteractionClass GTPageMenu = {
     GI_visMoniker = 'S', "Seite";
     GI_comp = @GTPageList;
@@ -829,6 +1139,13 @@ static const char *modelNames[8];
 
 /* ---------- Ansicht: füllt das Fenster, Inhalt wird skaliert ---------- */
 
+/*
+ * Die Ansicht füllt das Fenster und zeigt GTContent. Sie ist
+ * fokussierbar und bekommt anfangs Fokus und Zielstatus, damit
+ * Tasten ankommen; waagerecht und senkrecht scrollbar, falls das
+ * Fenster kleiner als die Mindestseite ist. Anfangsgröße ist die
+ * Entwurfsseite 640 x 460.
+ */
 @object GenViewClass GTView = {
     GVI_content = @GTContent;
     GVI_attrs = @default | GVA_FOCUSABLE;
@@ -848,8 +1165,16 @@ static const char *modelNames[8];
  *              Content-Ressource (läuft im Prozess-Thread)
  ***********************************************************************/
 
+/*
+ * Content-Ressource: läuft im Prozess-Thread und enthält nur den
+ * Inhalt der Ansicht, also GTContent mit der einen Seite GTPage.
+ */
 @start Content;
 
+/*
+ * GTContent enthält genau die Seite; GTPage braucht keine Felder,
+ * weil ihr Zustand in den globalen Variablen liegt.
+ */
 @object GTContentClass GTContent = {
     VCI_comp = @GTPage;
 }
@@ -860,9 +1185,19 @@ static const char *modelNames[8];
 @end Content;
 
 /* sichtbare Texte stehen in der Ressource StringsUI (ResEdit) */
+/*
+ * InitStrings: füllt tabNames, footTexts und modelNames mit
+ * Zeigern auf die StringsUI-Texte. Eingabe: die gesperrte Text-
+ * ressource. Verändert nur die drei Zeigertabellen, keine Rückgabe.
+ * Mehrere Seiten teilen sich dieselbe Fußzeile (Rollhinweis).
+ */
 static void
 InitStrings(void)
 {
+    /*
+     * STR dereferenziert den Chunk in der gesperrten Ressource;
+     * die Reihenfolge ist die Seitenfolge PG_UEBERSICHT bis PG_KLANG.
+     */
     tabNames[0] = STR(@StrUebersicht);
     tabNames[1] = STR(@StrSystem);
     tabNames[2] = STR(@StrSpeicher);
@@ -900,8 +1235,20 @@ InitStrings(void)
  *              Kleine Hilfsfunktionen
  ***********************************************************************/
 
+/*
+ * Die folgenden Funktionen landen im Codesegment DetectCode.
+ * Segmente halten den Code in 64-KB-Stücken, die GEOS einzeln
+ * laden und auslagern kann; die Namen sind nur Gliederung.
+ */
 #pragma code_seg("DetectCode")
 
+/*
+ * Rnd: einfacher Zufallszahlengenerator für die Messanimation.
+ * Eingabe: Bereich, Rückgabe 0 bis range-1. Verändert randSeed.
+ * Die Konstanten 25173/13849 sind ein üblicher linearer Generator;
+ * die Herkunft steht nicht im Code. Multiplikation mit range und
+ * Schieben um 16 Bit nutzt die hohen, besseren Bits des Zustands.
+ */
 static word
 Rnd(word range)
 {
@@ -909,6 +1256,10 @@ Rnd(word range)
     return (word) (((dword) randSeed * range) >> 16);
 }
 
+/*
+ * IsPrint: TRUE für druckbare ASCII-Zeichen (Leerzeichen bis
+ * 0x7e). Schützt die Anzeige vor Steuerzeichen aus BIOS-Speicher.
+ */
 static Boolean
 IsPrint(byte c)
 {
@@ -916,12 +1267,22 @@ IsPrint(byte c)
 }
 
 /* Zahl mit Tausendertrennzeichen aus den Voreinstellungen: 65536 -> "65.536" */
+/*
+ * FmtNum: formatiert n mit Tausendertrennzeichen nach buf und
+ * gibt buf zurück. Nutzt thouSep; buf muss groß genug sein
+ * (Aufrufer geben mindestens 16 Zeichen).
+ */
 static char *
 FmtNum(char *buf, dword n)
 {
     char  tmp[16];
     word  len, i, j = 0;
 
+    /*
+     * Erst ohne Trennzeichen schreiben, dann von links kopieren und
+     * nach jeder Dreiergruppe (Rest modulo 3 gleich 0), außer am Ende,
+     * das Trennzeichen einfügen.
+     */
     sprintf(tmp, "%lu", n);
     len = strlen(tmp);
     for (i = 0; i < len; i++) {
@@ -935,10 +1296,18 @@ FmtNum(char *buf, dword n)
 }
 
 /* KB-Wert: "15.360 KB (15,0 MB)" */
+/*
+ * FmtKB: KB-Wert als Text, ab 1024 KB zusätzlich in MB mit einer
+ * Nachkommastelle. Eingabe kb, Ausgabe in buf, Rückgabe buf.
+ */
 static char *
 FmtKB(char *buf, dword kb)
 {
     char  n[16];
+    /*
+     * MB mal zehn, mit +512 gerundet statt abgeschnitten; die letzte
+     * Ziffer wird später die Nachkommastelle hinter decSep.
+     */
     dword mb10 = (kb * 10 + 512) / 1024;
 
     FmtNum(n, kb);
@@ -953,6 +1322,10 @@ FmtKB(char *buf, dword kb)
 }
 
 /* Wert *10 -> "x,y" */
+/*
+ * FmtDec1: Wert mal zehn als Dezimalzahl mit einer Stelle, zum
+ * Beispiel Geschwindigkeitsindex 10 wird zu 1,0. Rückgabe buf.
+ */
 static char *
 FmtDec1(char *buf, dword v10)
 {
@@ -963,6 +1336,11 @@ FmtDec1(char *buf, dword v10)
 }
 
 /* Text aus fernem Speicher, nur druckbare Zeichen */
+/*
+ * CopyFar: kopiert höchstens max Zeichen aus fernem Speicher
+ * (BIOS/VESA) nach dst, ersetzt Nichtdruckbares durch Frage-
+ * zeichen, beendet mit Null und schneidet Leerzeichen am Ende ab.
+ */
 static void
 CopyFar(char *dst, const byte *src, word max)
 {
@@ -976,6 +1354,11 @@ CopyFar(char *dst, const byte *src, word max)
     }
 }
 
+/*
+ * CopyFarPtr: liest an info+ofs einen fernen Zeiger (Segment:Offset
+ * als dword) und kopiert den Text dahinter wie CopyFar; Null-
+ * zeiger ergibt einen leeren Text. Für die VESA-Namen gebraucht.
+ */
 static void
 CopyFarPtr(char *dst, const byte *info, word ofs, word max)
 {
@@ -987,6 +1370,11 @@ CopyFarPtr(char *dst, const byte *info, word ofs, word max)
     }
 }
 
+/*
+ * ReadIni: liest cat/key aus der GEOS.INI nach buf (höchstens
+ * VALUE_LEN-1 Zeichen); fehlt der Eintrag, steht der Text
+ * nicht gesetzt darin. So zeigt der Bericht Lücken ehrlich an.
+ */
 static void
 ReadIni(char *buf, const char *cat, const char *key)
 {
@@ -1001,6 +1389,13 @@ ReadIni(char *buf, const char *cat, const char *key)
  *              Rechner auslesen (nur lesende Abfragen)
  ***********************************************************************/
 
+/*
+ * DetectCpu: füllt die Prozessorfelder von hw. Der Kernel meldet
+ * die Klasse; ab 80386 verfeinern Maschinencode-Test und CPUID
+ * das Ergebnis (Hersteller, Familie/Modell/Stufe, Markenname,
+ * Merkmale). Dazu Koprozessor und Kernel-Geschwindigkeit.
+ * Verändert nur hw, keine Rückgabe.
+ */
 static void
 DetectCpu(void)
 {
@@ -1008,6 +1403,10 @@ DetectCpu(void)
     dword r[4];
     word  probe;
 
+    /*
+     * Ausgangspunkt ist die Kernel-Auskunft; alles Weitere kann die
+     * Klasse nur noch genauer machen, nie gröber.
+     */
     hw.cpu = SGC_PROCESSOR(cfg);
     hw.cpuid = FALSE;
     hw.vendor[0] = hw.brand[0] = 0;
@@ -1015,6 +1414,10 @@ DetectCpu(void)
     hw.fam = hw.mod = hw.step = 0;
 
     if (hw.cpu >= SPT_80386) {
+    /*
+     * Probe 1 heißt 486 ohne CPUID, 2 heißt CPUID vorhanden. Nur
+     * dann darf CpuidRaw laufen, sonst gäbe es einen Absturz.
+     */
         probe = Cpu386Probe();
         if (probe >= 1) {
             hw.cpu = 4;
@@ -1022,6 +1425,11 @@ DetectCpu(void)
         if (probe == 2) {
             hw.cpuid = TRUE;
             CpuidRaw(r, 0, 0);
+    /*
+     * CPUID Funktion 0 liefert den Herstellernamen in EBX, EDX, ECX,
+     * also r[1], r[3], r[2] in dieser krummen Reihenfolge; r[0] ist
+     * die höchste unterstützte Funktion.
+     */
             memcpy(hw.vendor, &r[1], 4);
             memcpy(hw.vendor + 4, &r[3], 4);
             memcpy(hw.vendor + 8, &r[2], 4);
@@ -1029,6 +1437,11 @@ DetectCpu(void)
             if (r[0] >= 1) {
                 dword sig;
                 CpuidRaw(r, 1, 0);
+    /*
+     * Funktion 1: Signatur in EAX (Stufe, Modell, Familie in je 4 Bit,
+     * dazu erweiterte Familie/Modell) und Merkmale in EDX (r[3]);
+     * Bit 0 der Merkmale heißt integrierter Koprozessor.
+     */
                 sig = r[0];
                 hw.feat = r[3];
                 hw.step = (word) (sig & 15);
@@ -1045,6 +1458,11 @@ DetectCpu(void)
                 else if (hw.fam < 15)   hw.cpu = 6;
                 else                    hw.cpu = 15;
             }
+    /*
+     * Erweiterte Funktionen 80000002h bis 80000004h liefern den
+     * 48 Zeichen langen Markennamen, falls r[0] sie als vorhanden
+     * meldet; die Bereichsprüfung fängt Scheinwerte ab.
+     */
             CpuidRaw(r, 0, 0x8000);
             if (r[0] >= 0x80000004L && r[0] <= 0x800000ffL) {
                 CpuidRaw((dword *) hw.brand,        2, 0x8000);
@@ -1054,11 +1472,22 @@ DetectCpu(void)
             }
         }
     }
+    /*
+     * Koprozessor entweder laut Kernel oder laut CPUID-Merkmal;
+     * kernSpeed ist das Verhältnis zum PC/XT mal zehn.
+     */
     hw.fpu = ((byte) cfg & SCF_COPROC) || (hw.feat & 1);
     hw.kernSpeed = (word) SysGetInfo(SGIT_CPU_SPEED);
 }
 
 /* Emulator- und BIOS-Kennungen (klein geschrieben) */
+/*
+ * Eine BIOS-Kennung: S_emu 1 heißt Emulator, 0 nur BIOS-Hersteller;
+ * S_pat wird klein geschrieben im BIOS-Speicher gesucht, S_label
+ * ist der Anzeigetext. Die Reihenfolge ist wichtig: speziellere
+ * Namen (DOSBox-X, Staging) stehen vor dem allgemeinen dosbox,
+ * und Emulatoren vor den BIOS-Herstellern. NULL beendet die Liste.
+ */
 typedef struct {
     byte        S_emu;
     const char *S_pat;
@@ -1090,12 +1519,21 @@ static const BiosSig sigs[] = {
     { 0, NULL,                  NULL }
 };
 
+/*
+ * Lower: ASCII-Großbuchstabe zu Kleinbuchstabe, sonst unverändert.
+ * Für den kennungsunabhängigen Vergleich in SigScan und Dateinamen.
+ */
 static byte
 Lower(byte c)
 {
     return (c >= 'A' && c <= 'Z') ? (byte) (c + 32) : c;
 }
 
+/*
+ * BiosIdAt: holt um die Trefferstelle pos den umgebenden druckbaren
+ * Text als BIOS-Kennung nach hw.biosId, höchstens 60 Zeichen
+ * rückwärts und VALUE_LEN-1 vorwärts. Verändert nur hw.biosId.
+ */
 static void
 BiosIdAt(const byte *mem, word pos)
 {
@@ -1111,6 +1549,13 @@ BiosIdAt(const byte *mem, word pos)
 }
 
 /* sucht in seg:0..len nach den Kennungen; TRUE, wenn ein Emulator */
+/*
+ * SigScan: durchsucht seg:0000 bis seg:len nach den Kennungen.
+ * Emulator-Treffer füllt hw.emu/hw.biosId, setzt isEmu und gibt
+ * sofort TRUE zurück; ein BIOS-Hersteller wird nur gemerkt, falls
+ * noch nichts gefunden ist, und die Suche läuft weiter, weil ein
+ * Emulatorname noch kommen kann. Rückgabe FALSE: kein Emulator.
+ */
 static Boolean
 SigScan(word seg, word len)
 {
@@ -1118,6 +1563,12 @@ SigScan(word seg, word len)
     word        pos, k, j;
     byte        c;
 
+    /*
+     * Erste Zeichen filtern: Kennungen beginnen mit Buchstabe oder
+     * mit 8 (86Box); alles andere wird übersprungen, das spart Zeit
+     * im 64 KB großen BIOS-Bereich. Achtung: pos+j kann am Bereichs-
+     * ende wenige Byte über len hinaus lesen, bleibt aber im Segment.
+     */
     for (pos = 0; pos < len; pos++) {
         c = Lower(mem[pos]);
         if (c < 'a' || c > 'z') {
@@ -1144,6 +1595,13 @@ SigScan(word seg, word len)
     return FALSE;
 }
 
+/*
+ * DetectBios: liest BIOS-Datum (F000:FFF5, 8 Zeichen) und Modell-
+ * Byte (F000:FFFE), Ausstattung per INT 11h und aus dem BIOS-
+ * Datenbereich bei 0040:0000 die COM-/LPT-Adressen, Festplatten-
+ * zahl und Tastatur-Flags. Danach Emulator-Suche erst im System-
+ * BIOS F000, sonst im Video-BIOS C000. Verändert nur hw.
+ */
 static void
 DetectBios(void)
 {
@@ -1163,6 +1621,12 @@ DetectBios(void)
         mov v_equip, ax
     }
     hw.equip = v_equip;
+    /*
+     * Im Datenbereich stehen vier COM- und drei LPT-Basisadressen als
+     * Worte hintereinander; 0 heißt nicht vorhanden. bda[0x75] ist
+     * die Festplattenzahl, bda[0x96] trägt unter anderem das Bit für
+     * die erweiterte Tastatur.
+     */
     for (i = 0; i < 4; i++) hw.com[i] = *(const word *) (bda + i * 2);
     for (i = 0; i < 3; i++) hw.lpt[i] = *(const word *) (bda + 8 + i * 2);
     hw.hdd = bda[0x75];
@@ -1176,6 +1640,12 @@ DetectBios(void)
     }
 }
 
+/*
+ * DetectMemory: füllt die Speicherfelder von hw über vier Wege:
+ * INT 12h (konventionell), CMOS und INT 15h/88h (erweitert, nur
+ * ab 80286), XMS-Treiber und EMS-Treiber. Jede Stufe prüft erst,
+ * ob es sie gibt; fehlende Wege bleiben FALSE beziehungsweise 0.
+ */
 static void
 DetectMemory(void)
 {
@@ -1198,6 +1668,13 @@ DetectMemory(void)
     hw.int15ok = FALSE;
     if (hw.cpu >= SPT_80286) {
         _asm {
+    /*
+     * CMOS lesen: Register 17h/18h enthalten den erweiterten Speicher
+     * in KB (niedriges/hohes Byte). Port 70h wählt das Register, 71h
+     * liefert den Wert; die nop warten kurz, cli/sti sperren
+     * Interrupts, danach wird Register 0Dh angewählt, damit das
+     * NMI-Bit in Port 70h wieder im Normalzustand ist.
+     */
             cli
             mov al, 18h
             out 70h, al
@@ -1217,6 +1694,11 @@ DetectMemory(void)
         }
         hw.cmosExt = v_cmos;
         _asm {
+    /*
+     * INT 15h Funktion 88h meldet erweiterten Speicher in KB; das
+     * Carry-Flag zeigt Fehler an und wird per sbb in v_cf gerettet,
+     * bevor andere Befehle es verändern.
+     */
             mov ah, 88h
             clc
             int 15h
@@ -1230,6 +1712,12 @@ DetectMemory(void)
         }
     }
 
+    /*
+     * XMS: INT 2Fh 4300h fragt, ob ein Treiber da ist (AL=80h),
+     * 4310h liefert seine Einsprungadresse. Funktion 0 gibt Version
+     * und Revision, Funktion 8 größten freien Block und Summe frei,
+     * jeweils in KB. Aufrufe gehen direkt an den Treiber (call far).
+     */
     /* XMS */
     hw.xms = FALSE;
     _asm {
@@ -1268,6 +1756,12 @@ DetectMemory(void)
         }
     }
 
+    /*
+     * EMS gilt nur als vorhanden, wenn am INT-67h-Vektor der Geräte-
+     * name EMMXXXX0 steht; sonst könnte der Vektor ins Leere zeigen.
+     * Danach Status (40h), Version (46h) und freie/gesamte Seiten
+     * (42h) abfragen; eine EMS-Seite sind 16 KB (Umrechnung später).
+     */
     /* EMS: Geraetename "EMMXXXX0" am Interrupt 67h */
     hw.ems = FALSE;
     vec = *(const dword *) FARPTR(0, 0x67 * 4);
@@ -1304,6 +1798,13 @@ DetectMemory(void)
     }
 }
 
+/*
+ * DetectDos: DOS-Version und OEM-Kennung (INT 21h 3000h), wahre
+ * Version (3306h), aktuelles Laufwerk, Windows-Anwesenheit
+ * (INT 2Fh 1600h) und die Umgebungsvariablen COMSPEC und BLASTER.
+ * Verändert nur hw. DOS-Aufrufe laufen unter SysLockBIOS, damit
+ * GEOS den DOS-Zustand nicht dazwischen verändert.
+ */
 static void
 DetectDos(void)
 {
@@ -1337,6 +1838,10 @@ DetectDos(void)
     hw.curDrive = (byte) v_d;
     SysUnlockBIOS();
 
+    /*
+     * Windows-Meldung: AL 0 oder 80h heißt kein Windows, 1 oder FFh
+     * heißt Windows 2.x ohne genaue Version, sonst Major/Minor.
+     */
     _asm {
         mov ax, 1600h
         int 2Fh
@@ -1360,6 +1865,11 @@ DetectDos(void)
     }
 }
 
+/*
+ * Tabelle der klassischen BIOS-Videomodi mit Auflösung und Farb-
+ * tiefe als Rückfall, wenn kein VESA-BIOS antwortet; 0xffff
+ * beendet die Liste. Vier Worte je Eintrag.
+ */
 /* BIOS-Standardmodi: Modus, Breite, Hoehe, Bit */
 static const word vmodes[] = {
     0x04, 320, 200, 2,   0x06, 640, 200, 1,   0x0d, 320, 200, 4,
@@ -1368,6 +1878,13 @@ static const word vmodes[] = {
     0xffff
 };
 
+/*
+ * DetectVideo: aktueller Videomodus und Spaltenzahl per INT 10h
+ * 0Fh, dann VESA-BIOS (4F00h Auskunft, 4F03h Modus, 4F01h Modus-
+ * daten) für OEM/Hersteller, Videospeicher, Auflösung und Farb-
+ * tiefe. Ohne VESA hilft die Standardmodi-Tabelle. miOk sagt, ob
+ * Auflösung und Farbtiefe verlässlich sind. Verändert hw/vbe-Puffer.
+ */
 static void
 DetectVideo(void)
 {
@@ -1387,6 +1904,12 @@ DetectVideo(void)
     hw.vbe = FALSE;
     hw.miOk = FALSE;
     memset(vbeInfo, 0, sizeof(vbeInfo));
+    /*
+     * VBE2 im Puffer bittet um die erweiterte Auskunft; eine gültige
+     * Antwort beginnt mit VESA und AX=004Fh. Version steht bei +4,
+     * Videospeicher in 64-KB-Blöcken bei +0x12, die Namen sind ferne
+     * Zeiger bei +6 (OEM) und ab VBE 2.0 bei +0x16/+0x1a.
+     */
     memcpy(vbeInfo, "VBE2", 4);
     v_p = vbeInfo;
     _asm {
@@ -1421,6 +1944,11 @@ DetectVideo(void)
             mov v_mode, bx
         }
         if (v_res == 0x004f) {
+    /*
+     * Die oberen Bits des VESA-Modus sind Flags (zum Beispiel linearer
+     * Bildspeicher) und werden für Anzeige und Tabellensuche entfernt.
+     * Modusdaten: Breite bei +0x12, Höhe bei +0x14, Bit je Punkt +0x19.
+     */
             hw.vmodeV = v_mode & 0x3fff;
             memset(vbeMode, 0, sizeof(vbeMode));
             v_p = vbeMode;
@@ -1459,6 +1987,13 @@ DetectVideo(void)
 }
 
 /* Leistung: Schleifen pro Sekunde (eigene Messung) */
+/*
+ * MeasureLoops: zählt einfache Schleifendurchläufe in einer halben
+ * Sekunde und schreibt das Doppelte als Schleifen pro Sekunde nach
+ * hw.loops. Erst auf den nächsten Timer-Tick warten, damit die
+ * Messung nicht mitten im Tick beginnt; benchSink verhindert,
+ * dass der Compiler die Schleife wegwirft.
+ */
 static void
 MeasureLoops(void)
 {
@@ -1478,6 +2013,11 @@ MeasureLoops(void)
     hw.loops = n * 2;                           /* 30 Ticks = 0,5 s */
 }
 
+/*
+ * GatherInfo: liest einmalig alles aus (CPU, BIOS, Speicher, DOS,
+ * Video, Schleifenmessung) und setzt hwDone. Aufrufer prüfen
+ * hwDone, damit die teuren Abfragen nur einmal laufen.
+ */
 static void
 GatherInfo(void)
 {
@@ -1494,6 +2034,11 @@ GatherInfo(void)
  *              Werte aufbereiten
  ***********************************************************************/
 
+/*
+ * CpuName: Anzeigename zur Prozessor-Klasse in hw.cpu (0 bis 6,
+ * 15 und darüber als Pentium-4-Klasse). Rückgabe zeigt auf einen
+ * festen Text oder eine StringsUI-Zeichenkette, nichts verändern.
+ */
 static const char *
 CpuName(void)
 {
@@ -1509,9 +2054,17 @@ CpuName(void)
     }
 }
 
+/*
+ * Ab hier Codesegment ReportCode: Textaufbereitung und Bericht.
+ */
 #pragma code_seg("ReportCode")
 
 
+/*
+ * MachineName: Emulatorname, wenn einer erkannt wurde, sonst der
+ * IBM-Modellname zum Modell-Byte ab F8h (modelNames ist darauf
+ * indiziert), sonst unbekannt. Rückgabe ist ein Zeiger auf Text.
+ */
 static const char *
 MachineName(void)
 {
@@ -1520,6 +2073,10 @@ MachineName(void)
     return STR(@StrUnbekannt);
 }
 
+/*
+ * SpeedText: Geschwindigkeitsindex als x,y plus Zusatz IBM PC/XT
+ * gleich 1,0 nach buf; kernSpeed liegt bereits mal zehn vor.
+ */
 static char *
 SpeedText(char *buf)
 {
@@ -1528,6 +2085,11 @@ SpeedText(char *buf)
     return buf;
 }
 
+/*
+ * DepthText: Farbtiefe als Text nach buf. 0 heißt unbekannt, ab
+ * 24 Bit der Festtext mit 16,7 Mio. Farben, sonst Farbzahl als
+ * 2 hoch bpp (15 Bit zählt wie 15, nicht wie 16).
+ */
 static char *
 DepthText(char *buf, word bpp)
 {
@@ -1546,6 +2108,10 @@ DepthText(char *buf, word bpp)
     return buf;
 }
 
+/*
+ * ColorModeText: Farbmodus des GEOS-Bildschirmtreibers als Text;
+ * die Klasse wird aus displayType herausmaskiert und verschoben.
+ */
 static const char *
 ColorModeText(void)
 {
@@ -1562,6 +2128,10 @@ ColorModeText(void)
     }
 }
 
+/*
+ * DosText: DOS-Version mit Hersteller aus der OEM-Kennung nach
+ * buf, zum Beispiel 6.22 MS-DOS; unbekannte Kennung wird OEM.
+ */
 static char *
 DosText(char *buf)
 {
@@ -1577,6 +2147,11 @@ DosText(char *buf)
     return buf;
 }
 
+/*
+ * GeodeVersion: Version und Protokoll eines geladenen Geodes
+ * (perm ist der acht Zeichen lange Dauername, mit Leerzeichen
+ * aufgefüllt) nach buf; nicht gefunden ergibt unbekannt.
+ */
 static char *
 GeodeVersion(char *buf, const char *perm)
 {
@@ -1596,6 +2171,10 @@ GeodeVersion(char *buf, const char *perm)
     return buf;
 }
 
+/*
+ * DateTimeText: aktuelles Datum lang und Uhrzeit im Format der
+ * FreeGEOS-Voreinstellungen, mit Komma dazwischen, nach buf.
+ */
 static char *
 DateTimeText(char *buf)
 {
@@ -1610,6 +2189,10 @@ DateTimeText(char *buf)
     return buf;
 }
 
+/*
+ * Ports: listet die vorhandenen Schnittstellen aus addr (n Stück)
+ * als COM1 (3F8h), COM2 ... nach buf; keine ergibt keine.
+ */
 static char *
 Ports(char *buf, const word *addr, word n, const char *name)
 {
@@ -1627,6 +2210,10 @@ Ports(char *buf, const word *addr, word n, const char *name)
     return buf;
 }
 
+/*
+ * OpsText: Messwert n als Zahl mit Tausendertrennzeichen plus
+ * pro Sekunde nach buf, für die Leistungszeilen.
+ */
 static char *
 OpsText(char *buf, dword n)
 {
@@ -1639,8 +2226,16 @@ OpsText(char *buf, dword n)
  *              Bericht aufbauen (Seiten 0-5)
  ***********************************************************************/
 
+/*
+ * rPage ist die Seite, für die RHead/RRow gerade Zeilen eintragen;
+ * BuildReport setzt sie vor jedem Seitenblock neu.
+ */
 static byte rPage;
 
+/*
+ * RHead: hängt eine Überschriftenzeile für rPage an rows an,
+ * falls noch Platz ist; Text wird auf LABEL_LEN-1 gekürzt.
+ */
 static void
 RHead(const char *text)
 {
@@ -1654,6 +2249,11 @@ RHead(const char *text)
     }
 }
 
+/*
+ * RRow: hängt eine Zeile aus Beschriftung und Wert für rPage an
+ * rows an, beide gekürzt; bei vollem rows passiert nichts, der
+ * Bericht endet dann einfach früher statt zu überlaufen.
+ */
 static void
 RRow(const char *label, const char *value)
 {
@@ -1668,6 +2268,13 @@ RRow(const char *label, const char *value)
     }
 }
 
+/*
+ * BuildReport: baut alle Berichtszeilen der Seiten 0 bis 5 neu in
+ * rows auf. Eingaben: hw (wird bei Bedarf erst ausgelesen),
+ * Fenster-/Bildschirmgröße, GEOS.INI und Systemauskünfte.
+ * Verändert rows/numRows/rPage. Neuaufbau bei jedem Zeichnen der
+ * Berichtsseiten, damit Datum und Größen aktuell bleiben.
+ */
 static void
 BuildReport(void)
 {
@@ -1677,6 +2284,10 @@ BuildReport(void)
     DiskInfoStruct dis;
     char *path;
 
+    /*
+     * Erst beim ersten Bedarf auslesen; danach bleibt hw stehen, nur
+     * die Zeilen werden aus den Werten neu zusammengesetzt.
+     */
     if (!hwDone) {
         GatherInfo();
     }
@@ -1689,6 +2300,11 @@ BuildReport(void)
     RRow(STR(@StrProzessor), CpuName());
     RRow(STR(@StrRechenkoprozessor), hw.fpu ? STR(@StrVorhanden) : STR(@StrNichtVorhanden));
     RRow(STR(@StrGeschwindigkeit), SpeedText(v));
+    /*
+     * Erweiterter Speicher für die Übersicht: bester verfügbarer Wert
+     * aus INT 15h, CMOS und XMS; angezeigt wird CMOS, falls vorhanden,
+     * sonst dieser Ersatzwert.
+     */
     x = hw.int15ok ? hw.int15 : hw.cmosExt;
     if (hw.xms) x = hw.xmsFree > x ? hw.xmsFree : x;
     sprintf(v, STR(@StrKBKonventionellKBErweitert),
@@ -1754,6 +2370,10 @@ BuildReport(void)
     }
     sprintf(v, "%c:", 'A' + hw.curDrive);
     RRow(STR(@StrAktuellesLaufwerk), v);
+    /*
+     * Freier Platz auf dem Systemlaufwerk über das Disk-Handle des
+     * Kernels; die Byte-Werte werden durch 1024 zu KB für FmtKB.
+     */
     dh = (DiskHandle) SysGetInfo(SGIT_SYSTEM_DISK);
     if (dh && !DiskGetVolumeInfo(dh, &dis)) {
         FmtKB(t, (dword) dis.DIS_freeSpace / 1024);
@@ -1811,6 +2431,11 @@ BuildReport(void)
         RRow(STR(@StrTreiber), STR(@StrNichtVorhanden));
     }
     RHead(STR(@StrGEOSSpeicherverwaltung));
+    /*
+     * GEOS-Speicherverwaltung: Heap und größter freier Block kommen
+     * in Paragraphen (16 Byte) und werden durch 64 zu KB; Handles
+     * und Geodes sind reine Zähler aus SysGetInfo.
+     */
     RRow(STR(@StrHeapGesamt), FmtKB(v, SysGetInfo(SGIT_HEAP_SIZE) / 64));
     RRow(STR(@StrGroessterFreierBlock),
          FmtKB(v, (SysGetInfo(SGIT_LARGEST_FREE_BLOCK) & 0xffff) / 64));
@@ -1869,6 +2494,10 @@ BuildReport(void)
     RHead(STR(@StrVersion));
     RRow("FreeGEOS (Kernel)", GeodeVersion(v, "geos    "));
     RRow("Benutzeroberfläche (UI)", GeodeVersion(v, "ui      "));
+    /*
+     * GEOS-Verzeichnis: FileConstructFullPath schreibt den Pfad zum
+     * obersten Standardpfad (SP_TOP) in v; path zeigt dabei ans Ende.
+     */
     path = v;
     v[0] = 0;
     FileConstructFullPath(&path, VALUE_LEN, (DiskHandle) SP_TOP, "", TRUE);
@@ -1902,6 +2531,10 @@ BuildReport(void)
     RHead(STR(@StrProzessor));
     RRow(STR(@StrSchleifenProSekunde), FmtNum(v, hw.loops));
     RRow(STR(@StrGeschwindigkeitsindex), SpeedText(v));
+    /*
+     * Leistungsseite im Bericht: Messwerte erscheinen erst nach einer
+     * Messung, vorher steht dort nur der Hinweis auf Knopf/Taste M.
+     */
     if (benchDone) {
         sprintf(v, STR(@StrGleitkommaWert), FmtNum(t, bFloat));
         RRow(STR(@StrGleitkomma), v);
@@ -1924,8 +2557,17 @@ BuildReport(void)
     }
 }
 
+/*
+ * Ab hier Codesegment DrawCode: alles Zeichnen der Seiten.
+ */
 #pragma code_seg("DrawCode")
 
+/*
+ * RowsOnPage: zählt die Berichtszeilen einer Seite und liefert in
+ * first den Index ihrer ersten Zeile in rows; Rückgabe ist die
+ * Anzahl. Die Zeilen einer Seite stehen hintereinander, weil
+ * BuildReport sie seitenweise einträgt.
+ */
 static word
 RowsOnPage(word page, word *first)
 {
@@ -1941,6 +2583,11 @@ RowsOnPage(word page, word *first)
 }
 
 
+/*
+ * PageLines: rollbare Zeilenzahl einer Seite für Tasten, Mausrad
+ * und Rollpfeile: Berichtsseiten zählen ihre Zeilen, die
+ * Schriftenseite Schriften plus nicht geladene TTF, der Rest 0.
+ */
 static word
 PageLines(word page)
 {
@@ -1950,6 +2597,10 @@ PageLines(word page)
     return 0;
 }
 
+/*
+ * VisRows: sichtbares Zeilenfenster der Seite; die Schriftenseite
+ * hat höhere Zeilen und damit weniger sichtbare als der Bericht.
+ */
 static word
 VisRows(word page)
 {
@@ -1960,6 +2611,11 @@ VisRows(word page)
  *              Zeichnen: Rahmen (Titel, Reiter, Fuss)
  ***********************************************************************/
 
+/*
+ * SetFont: setzt Schrift f in Größe size (Punkt) im GState gs und
+ * entweder fett oder löscht alle Stile (fett, kursiv, unter- und
+ * durchgestrichen, Umriss), damit kein Stil von vorher übrig ist.
+ */
 static void
 SetFont(GStateHandle gs, FontID f, word size, Boolean bold)
 {
@@ -1969,6 +2625,12 @@ SetFont(GStateHandle gs, FontID f, word size, Boolean bold)
                                      TS_STRIKE_THRU | TS_OUTLINE);
 }
 
+/*
+ * DrawFrame: zeichnet den Rahmen jeder Seite in Seitenkoordinaten:
+ * Titelbalken mit Symbol, Reiterleiste mit hervorgehobener Seite,
+ * weißes Inhaltsfeld und Fußzeile (Statusmeldung schlägt Hinweis-
+ * text). Liest curPage/statusMsg/tabNames, verändert nur gs.
+ */
 static void
 DrawFrame(GStateHandle gs)
 {
@@ -1986,6 +2648,10 @@ DrawFrame(GStateHandle gs)
     GrDrawText(gs, 300, 10, STR(@StrSysteminformationUndVorfuehr), 0);
     GrDrawBitmap(gs, PAGE_W - 52, 0, (const Bitmap *) iconBitmap, NULL);
 
+    /*
+     * Jeder Reiter ist TAB_W breit; der gewählte ist weiß, zwei Punkte
+     * höher und geht unten ins Inhaltsfeld über, die anderen hellblau.
+     */
     /* Reiter */
     GrSetAreaColor(gs, CF_INDEX, C_LIGHT_GRAY, 0, 0);
     GrFillRect(gs, 0, TITLE_H, PAGE_W, BODY_TOP);
@@ -2007,6 +2673,10 @@ DrawFrame(GStateHandle gs)
     GrSetLineColor(gs, CF_INDEX, C_DARK_GRAY, 0, 0);
     GrDrawRect(gs, 8, BODY_TOP, PAGE_W - 8, BODY_BOTTOM);
     if (curPage < NUM_TABS) {
+    /*
+     * Eine weiße Linie löscht die Feldkante unter dem gewählten
+     * Reiter, damit Reiter und Inhalt wie ein Blatt wirken.
+     */
         /* Reiterunterkante oeffnen */
         x = (sword) (8 + curPage * TAB_W);
         GrSetLineColor(gs, CF_INDEX, C_WHITE, 0, 0);
@@ -2023,6 +2693,11 @@ DrawFrame(GStateHandle gs)
 }
 
 /* Rollpfeile rechts im Inhaltsfeld */
+/*
+ * DrawScrollArrows: zwei Dreiecke rechts im Inhaltsfeld, wenn die
+ * Seite mehr als total Zeilen hat als sichtbar sind; blau heißt
+ * in diese Richtung geht es weiter, grau heißt am Anschlag.
+ */
 static void
 DrawScrollArrows(GStateHandle gs, word total)
 {
@@ -2043,6 +2718,11 @@ DrawScrollArrows(GStateHandle gs, word total)
  *              Zeichnen: Berichtsseiten und Textseiten
  ***********************************************************************/
 
+/*
+ * DrawRow: zeichnet eine Berichtszeile an Höhe y: Überschrift blau
+ * und fett mit Trennlinie, sonst Beschriftung grau links und Wert
+ * schwarz fett ab VALUE_X. Wird auch für Klangzeilen wiederverwendet.
+ */
 static void
 DrawRow(GStateHandle gs, const ReportRow *r, sword y)
 {
@@ -2062,6 +2742,11 @@ DrawRow(GStateHandle gs, const ReportRow *r, sword y)
     }
 }
 
+/*
+ * DrawReportPage: zeichnet höchstens maxRows Zeilen der Seite ab
+ * ihrer Rollposition und klemmt die Position ans Listenende,
+ * falls sie darüber hinaus zeigt; danach die Rollpfeile.
+ */
 static void
 DrawReportPage(GStateHandle gs, word page, word maxRows)
 {
@@ -2084,6 +2769,11 @@ DrawReportPage(GStateHandle gs, word page, word maxRows)
  *              Zeichnen: Leistung
  ***********************************************************************/
 
+/*
+ * TestArea: liefert Ober- und Unterkante des Animationsfelds auf
+ * der Leistungsseite unter den Berichtszeilen und über dem Knopf;
+ * mindestens 40 Punkte hoch, auch wenn viele Zeilen da sind.
+ */
 static void
 TestArea(word *top, word *bottom)
 {
@@ -2093,6 +2783,10 @@ TestArea(word *top, word *bottom)
     if (*top > *bottom - 40) *top = *bottom - 40;
 }
 
+/*
+ * DrawButton: der Messen-Knopf unten rechts, gedrückt dunkelblau
+ * (während der Messung mit anderem Text), sonst hellblau.
+ */
 static void
 DrawButton(GStateHandle gs, const char *text, Boolean pressed)
 {
@@ -2105,6 +2799,11 @@ DrawButton(GStateHandle gs, const char *text, Boolean pressed)
     GrDrawText(gs, BTN_LEFT + 14, BTN_TOP + 4, text, 0);
 }
 
+/*
+ * DrawLeistungPage: Berichtszeilen der Leistungsseite (drei Zeilen
+ * weniger als sonst, Platz für Feld und Knopf), leeres Testfeld
+ * und der Messen-Knopf. Die Animation zeichnet die Messmethode.
+ */
 static void
 DrawLeistungPage(GStateHandle gs)
 {
@@ -2122,9 +2821,19 @@ DrawLeistungPage(GStateHandle gs)
  ***********************************************************************/
 
 /* 1-Bit-Bitmap 32x16 (Schachbrett/Rahmen) und 24-Bit-Feld 96x30 */
+/*
+ * Selbstgebaute Bitmaps für die Grafikseite: 6 Byte Kopf, dann
+ * Bilddaten. bmp1 ist 32 x 16 mit 1 Bit (4 Byte je Zeile), bmp24
+ * ist 96 x 10 mit 24 Bit (3 Byte je Punkt); MakeBitmaps füllt sie.
+ */
 static byte bmp1[6 + 4 * 16];
 static byte bmp24[6 + 96 * 3 * 10];
 
+/*
+ * MakeBitmaps: füllt bmp1 mit Schachbrett und Rahmen und bmp24
+ * mit Farbverlauf. Läuft einmal beim Öffnen, verändert nur die
+ * beiden Puffer.
+ */
 static void
 MakeBitmaps(void)
 {
@@ -2135,6 +2844,11 @@ MakeBitmaps(void)
     b->B_compact = BMC_UNCOMPACTED; b->B_type = BMF_MONO;
     for (y = 0; y < 16; y++) {
         for (x = 0; x < 4; x++) {
+    /*
+     * Jedes Byte sind acht Punkte: F0h/0Fh geben halbe Felder, der
+     * Wechsel alle vier Zeilen macht das Schachbrett; Randzeilen und
+     * Randbits werden danach voll gesetzt.
+     */
             byte v = ((y / 4 + x) & 1) ? 0xf0 : 0x0f;
             if (y == 0 || y == 15) v = 0xff;
             if (x == 0) v |= 0x80;
@@ -2148,6 +2862,11 @@ MakeBitmaps(void)
     for (y = 0; y < 10; y++) {
         for (x = 0; x < 96; x++) {
             byte *p = bmp24 + 6 + (y * 96 + x) * 3;
+    /*
+     * Rot steigt von links 0 auf 255, Blau fällt umgekehrt, Grün
+     * steigt zeilenweise; 95 ist die letzte Spalte, 25 mal 9 bleibt
+     * unter 255. Nur in Echtfarben sieht man den vollen Verlauf.
+     */
             p[0] = (byte) (x * 255 / 95);           /* rot   */
             p[1] = (byte) (y * 25);                 /* gruen */
             p[2] = (byte) (255 - x * 255 / 95);     /* blau  */
@@ -2155,6 +2874,10 @@ MakeBitmaps(void)
     }
 }
 
+/*
+ * GTitle: kleine blaue fette Überschrift auf Grafik-, Eingabe- und
+ * Klangseite an Position x/y.
+ */
 static void
 GTitle(GStateHandle gs, sword x, sword y, const char *s)
 {
@@ -2163,11 +2886,22 @@ GTitle(GStateHandle gs, sword x, sword y, const char *s)
     GrDrawText(gs, x, y, s, 0);
 }
 
+/*
+ * DrawGrafikPage: Vorführseite des Grafiksystems in festen
+ * Blöcken: 16 Systemfarben, RGB-Verläufe, Formen und Linien,
+ * Füllmuster, Schriften und Stile, gedrehter Text, Bitmaps und
+ * Zeichensatz. Liest nur Konstanten und die Bitmap-Puffer.
+ */
 static void
 DrawGrafikPage(GStateHandle gs)
 {
     word  i;
     sword x, y;
+    /*
+     * Ausgewählte System-Füllmuster: erst die Graustufen 0 bis 9,
+     * dann einige Schraffuren; der Stern daneben sind die zehn
+     * Eckpunkte eines Fünfsterns als Polygon.
+     */
     static const word maskIds[18] = { 0,1,2,3,4,5,6,7,8,9, 25,33,41,49,57,65,73,81 };
     static const Point star[10] = {
         {560, 112}, {568, 132}, {590, 133}, {573, 146}, {579, 168},
@@ -2184,6 +2918,10 @@ DrawGrafikPage(GStateHandle gs)
         GrDrawRect(gs, x, 80, x + 16, 96);
     }
 
+    /*
+     * 64 Stufen je Kanal, Wert i mal 4 plus 3 erreicht fast 255;
+     * vier Streifen: Rot, Grün, Blau und Grau als CF_RGB-Farben.
+     */
     /* RGB-Verlaeufe */
     GTitle(gs, 18, 102, STR(@StrRGBVerlaeufeCFRGB));
     for (i = 0; i < 64; i++) {
@@ -2211,6 +2949,11 @@ DrawGrafikPage(GStateHandle gs)
     GrDrawArc(gs, 490, 80, 524, 114, 30, 330, ACT_PIE);
     GrSetAreaColor(gs, CF_INDEX, C_VIOLET, 0, 0);
     GrFillPolygon(gs, ODD_EVEN, star, 10);
+    /*
+     * Linien in Breite 1 bis 4, danach gestrichelt und gepunktet;
+     * Breite und Stil werden am Ende auf normal zurückgesetzt,
+     * damit spätere Blöcke nicht damit weiterzeichnen.
+     */
     for (i = 1; i <= 4; i++) {
         GrSetLineWidth(gs, MakeWWFixed(i));
         GrSetLineColor(gs, CF_INDEX, i, 0, 0);
@@ -2224,6 +2967,10 @@ DrawGrafikPage(GStateHandle gs)
     GrDrawLine(gs, 430, 146, 520, 146);
     GrSetLineStyle(gs, LS_SOLID, 0, NULL, 0);
 
+    /*
+     * Jedes Muster wird als Fläche gesetzt, Rechteck gefüllt und die
+     * Maske sofort wieder auf voll (SDM_100) zurückgestellt.
+     */
     /* Fuellmuster */
     GTitle(gs, 18, 160, STR(@StrFuellmusterGrSetAreaMaskSys));
     for (i = 0; i < 18; i++) {
@@ -2251,6 +2998,11 @@ DrawGrafikPage(GStateHandle gs)
     GrDrawText(gs, 480, 228, "Esquire 12", 0);
     SetFont(gs, FONT_SCREEN, 12, FALSE);
     y = 250;
+    /*
+     * Stile nacheinander an- und den vorigen ausschalten: fett,
+     * kursiv, unterstrichen, durchgestrichen, Umriss; danach Umriss
+     * aus und ein großes rotes Beispiel in URW Roman 24.
+     */
     GrSetTextStyle(gs, TS_BOLD, 0);        GrDrawText(gs, 18, y, STR(@StrFett), 0);
     GrSetTextStyle(gs, TS_ITALIC, TS_BOLD); GrDrawText(gs, 70, y, STR(@StrKursiv), 0);
     GrSetTextStyle(gs, TS_UNDERLINE, TS_ITALIC);
@@ -2264,6 +3016,11 @@ DrawGrafikPage(GStateHandle gs)
     GrSetTextColor(gs, CF_RGB, 200, 0, 120);
     GrDrawText(gs, 450, 242, STR(@StrGross24), 0);
 
+    /*
+     * Achtmal derselbe Text um je 45 Grad gedreht: Zustand sichern,
+     * zum Mittelpunkt verschieben, drehen, zeichnen, Zustand zurück.
+     * GrSaveState/GrRestoreState halten die Drehung lokal.
+     */
     /* gedrehter Text */
     SetFont(gs, FONT_SCREEN, 10, FALSE);
     for (i = 0; i < 8; i++) {
@@ -2298,8 +3055,17 @@ DrawGrafikPage(GStateHandle gs)
  *              Zeichnen: Eingabe
  ***********************************************************************/
 
+/*
+ * Ab hier Codesegment InputCode für die Eingabeseite.
+ */
 #pragma code_seg("InputCode")
 
+/*
+ * KeyName: lesbarer Name zu einem Zeichencode ch nach buf.
+ * Steuercodes (hohes Byte CS_CONTROL) bekommen Namen wie Esc,
+ * Hoch, F1 oder Num 5 für den Ziffernblock, druckbare Zeichen
+ * stehen in Anführungszeichen, der Rest als Hexzahl.
+ */
 static void
 KeyName(char *buf, word ch)
 {
@@ -2333,6 +3099,12 @@ KeyName(char *buf, word ch)
     sprintf(buf, "%02Xh", lo);
 }
 
+/*
+ * DrawKeys: linke Hälfte der Eingabeseite. Löscht zuerst ihren
+ * Bereich weiß, damit alte Zeilen nicht stehen bleiben, dann
+ * Titel, Spaltenköpfe und die Tastenliste, neueste oben, mit
+ * Nummer, Name, CX und DL/DH in Monospace-Schrift.
+ */
 static void
 DrawKeys(GStateHandle gs)
 {
@@ -2367,6 +3139,13 @@ DrawKeys(GStateHandle gs)
     }
 }
 
+/*
+ * DrawMouseValues: rechte obere Werte der Eingabeseite (Position,
+ * Klicks, letzter Klick, Tasten BP, END/DRAG-Zähler, Mausrad).
+ * Löscht vorher nur diesen Bereich; das Makro MV zeichnet eine
+ * Beschriftungs-/Wertzeile und rückt y weiter. So muss bei Maus-
+ * bewegung nicht die ganze Seite neu gezeichnet werden.
+ */
 static void
 DrawMouseValues(GStateHandle gs)
 {
@@ -2405,6 +3184,11 @@ DrawMouseValues(GStateHandle gs)
 #undef MV
 }
 
+/*
+ * DrawStrokes: verbindet die gemerkten Malpunkte mit blauen
+ * 3 Punkte breiten Linien; an STROKE_BREAK wird nicht verbunden,
+ * damit getrennte Striche getrennt bleiben.
+ */
 static void
 DrawStrokes(GStateHandle gs)
 {
@@ -2421,6 +3205,11 @@ DrawStrokes(GStateHandle gs)
     GrSetLineWidth(gs, MakeWWFixed(1));
 }
 
+/*
+ * DrawEingabePage: ganze Eingabeseite: Trennlinie, Tastenliste,
+ * Mauswerte und Malfläche mit Rahmen; die Striche werden mit
+ * Ausschnitt (Clip) auf die Malfläche begrenzt gezeichnet.
+ */
 static void
 DrawEingabePage(GStateHandle gs)
 {
@@ -2450,6 +3239,11 @@ DrawEingabePage(GStateHandle gs)
  *              Seite Schriften (GrEnumFonts)
  ***********************************************************************/
 
+/*
+ * Aufteilung des fontBlock: zuerst MAX_FONT_LIST FontEnumStruct,
+ * dahinter ebenso viele FontExtra, dahinter die nicht geladenen
+ * TTF-Dateien. Die Makros rechnen die Startzeiger aus fe aus.
+ */
 #define FONT_EXTRA(fe)  ((FontExtra *) ((fe) + MAX_FONT_LIST))
 #define TTF_MISSING(fe) ((TtfMissing *) (FONT_EXTRA(fe) + MAX_FONT_LIST))
 
@@ -2457,6 +3251,13 @@ DrawEingabePage(GStateHandle gs)
  * Bitmapgroessen aus den Schriftdateien im Ordner FONT lesen.
  * Kopf einer .FNT-Datei: "BSWF", Font-ID bei 8, Groessentabelle von
  * 6 + [21h] bis 6 + [23h], je Eintrag 10 Bytes: Stil, Groesse (WBFixed).
+ */
+/*
+ * ReadFontSizes: liest aus jeder .FNT-Datei im FONT-Ordner die
+ * vorhandenen Bitmapgrößen und den Dateinamen in die FontExtra-
+ * Einträge. Eingabe ist die Schriftenliste fe; verändert fx.
+ * Verzeichnis wird mit FilePushDir/FilePopDir gesichert und
+ * wiederhergestellt, Dateinamen kommen als Block von FileEnum.
  */
 static void
 ReadFontSizes(FontEnumStruct *fe)
@@ -2469,6 +3270,11 @@ ReadFontSizes(FontEnumStruct *fe)
     byte           hdr[256];
     FontExtra     *fx = FONT_EXTRA(fe);
 
+    /*
+     * In den Schriftordner wechseln, ohne das Arbeitsverzeichnis des
+     * Programms zu verlieren; FESF_NON_GEOS sucht DOS-Dateien,
+     * zurück kommen nur die Namen, höchstens 64 Stück (FEP_bufSize).
+     */
     FilePushDir();
     FileSetStandardPath(SP_FONT);
     memset(&fep, 0, sizeof(fep));
@@ -2482,6 +3288,11 @@ ReadFontSizes(FontEnumStruct *fe)
         for (i = 0; i < numFiles; i++) {
             char *nm = names + i * sizeof(FileLongName);
             len = strlen(nm);
+    /*
+     * Nur Dateien auf .fnt (Groß-/Kleinschreibung egal) öffnen, die
+     * ersten 256 Byte lesen und am Kennwort BSWF erkennen; Font-ID
+     * bei +8, Größentabelle zwischen den Worten bei +0x21 und +0x23.
+     */
             if (len < 5 || Lower(nm[len - 1]) != 't' || Lower(nm[len - 2]) != 'n' ||
                 Lower(nm[len - 3]) != 'f' || nm[len - 4] != '.') {
                 continue;
@@ -2494,6 +3305,12 @@ ReadFontSizes(FontEnumStruct *fe)
             id = *(word *) (hdr + 8);
             ps = *(word *) (hdr + 0x21) + 6;
             pe = *(word *) (hdr + 0x23) + 6;
+    /*
+     * Schrift mit gleicher ID in der Liste suchen; unbekannte Dateien
+     * werden übersprungen. Dann Dateiname merken und die Tabelle in
+     * 10-Byte-Schritten lesen: nur Grundschnitt (Stil 0), Größe bei +2,
+     * ohne Wiederholung aufsteigend einsortiert, höchstens acht.
+     */
             for (k = 0; k < numFonts; k++) {
                 if (fe[k].FES_ID == id) break;
             }
@@ -2528,12 +3345,20 @@ ReadFontSizes(FontEnumStruct *fe)
  * den Familiennamen (Name-ID 1) aus der Namenstabelle der Datei - genau
  * so lesen wir ihn hier, um Datei und Schrift einander zuzuordnen.
  */
+/*
+ * BE16/BE32 lesen 16-/32-Bit-Werte in Big-Endian, wie sie in
+ * TrueType-Dateien stehen (umgekehrt zur Intel-Reihenfolge).
+ */
 static word BE16(const byte *p) { return ((word) p[0] << 8) | p[1]; }
 static dword BE32(const byte *p)
 {
     return ((dword) BE16(p) << 16) | BE16(p + 2);
 }
 
+/*
+ * SameName: TRUE bei gleichem Text ohne Rücksicht auf Groß- und
+ * Kleinschreibung; ordnet TTF-Familiennamen den Schriften zu.
+ */
 static Boolean
 SameName(const char *a, const char *b)
 {
@@ -2542,6 +3367,13 @@ SameName(const char *a, const char *b)
 }
 
 /* Familiennamen (Name-ID 1) aus einer TrueType-Datei lesen */
+/*
+ * TtfFamilyName: liest den Familiennamen (Name-ID 1) aus der
+ * geöffneten TrueType-Datei fh nach out (höchstens max-1 Zeichen),
+ * Rückgabe TRUE bei Erfolg. Sucht die name-Tabelle im Verzeichnis,
+ * wählt den besten Eintrag wie der Treiber und dekodiert ihn:
+ * Mac-Roman direkt, sonst UTF-16BE durch jedes zweite Byte.
+ */
 static Boolean
 TtfFamilyName(FileHandle fh, char *out, word max)
 {
@@ -2550,6 +3382,11 @@ TtfFamilyName(FileHandle fh, char *out, word max)
     word  plat = 0, len = 0, soff = 0, n;
     dword nameOff = 0;
 
+    /*
+     * Kopf: Tabellenzahl bei +4, danach je Tabelle 16 Byte mit Name
+     * und Dateiposition bei +8. Mehr als 64 Tabellen gilt als kaputt
+     * und bricht ab, statt endlos zu lesen.
+     */
     if (FileRead(fh, buf, 12, FALSE) != 12) return FALSE;
     numTables = BE16(buf + 4);
     if (numTables > 64) return FALSE;
@@ -2563,6 +3400,11 @@ TtfFamilyName(FileHandle fh, char *out, word max)
     if (!nameOff) return FALSE;
     FilePos(fh, nameOff, FILE_POS_START);
     if (FileRead(fh, buf, 6, FALSE) != 6) return FALSE;
+    /*
+     * name-Tabelle: Eintragszahl bei +2, Anfang der Texte bei +4,
+     * je Eintrag 12 Byte. Höchstens 400 Einträge durchsehen; Rang 3
+     * ist Windows/Englisch, 2 Mac/Roman, 1 sonstige Unicode-Einträge.
+     */
     count  = BE16(buf + 2);
     strOff = BE16(buf + 4);
     if (count > 400) count = 400;
@@ -2598,6 +3440,13 @@ TtfFamilyName(FileHandle fh, char *out, word max)
     return (n > 0);
 }
 
+/*
+ * ReadTrueTypeFonts: prüft, ob der TrueType-Treiber geladen ist,
+ * und geht alle Dateien in FONT/TTF durch. Bekannte Familien
+ * bekommen Dateiname und Schnittzahl in FontExtra, unbekannte
+ * landen in der TtfMissing-Liste. Setzt ttfDriver, numTtfFiles
+ * und numTtfMissing; Verzeichnis wird gesichert/wiederhergestellt.
+ */
 static void
 ReadTrueTypeFonts(FontEnumStruct *fe)
 {
@@ -2613,6 +3462,11 @@ ReadTrueTypeFonts(FontEnumStruct *fe)
     numTtfFiles = numTtfMissing = 0;
 
     FilePushDir();
+    /*
+     * Fehlt der TTF-Ordner, bleibt es bei null Dateien. Sonst wie bei
+     * den .FNT-Dateien: Namen aufzählen (bis 120), jede Datei öffnen
+     * und nur zählen, wenn ein Familienname lesbar ist.
+     */
     if (FileSetCurrentPath(SP_FONT, "TTF")) {
         memset(&fep, 0, sizeof(fep));
         fep.FEP_searchFlags = FESF_NON_GEOS;
@@ -2634,6 +3488,11 @@ ReadTrueTypeFonts(FontEnumStruct *fe)
                 for (k = 0; k < numFonts; k++) {
                     if (SameName(fe[k].FES_name, family)) break;
                 }
+    /*
+     * Treffer: erste Datei als TTF\Name merken, weitere nur zählen
+     * (Anzeige Name +n). Kein Treffer: als nicht geladen merken,
+     * solange die Liste mit 40 Plätzen reicht.
+     */
                 if (k < numFonts) {
                     if (!fx[k].FX_ttfFiles) {
                         strcpy(fx[k].FX_file, "TTF\\");
@@ -2653,6 +3512,14 @@ ReadTrueTypeFonts(FontEnumStruct *fe)
     FilePopDir();
 }
 
+/*
+ * LoadFonts: lädt die Schriftenliste einmalig in fontBlock und
+ * ergänzt Bitmapgrößen und TrueType-Angaben. Läuft schon ein
+ * Block, passiert nichts; schlägt MemAlloc fehl, bleibt numFonts
+ * 0 und die Seite zeigt keine Schriften gefunden. Der Block ist
+ * auslagerbar (HF_SWAPABLE) und nullinitialisiert (HAF_ZERO_INIT),
+ * wird zum Füllen gesperrt und danach wieder entsperrt.
+ */
 static void
 LoadFonts(void)
 {
@@ -2666,6 +3533,11 @@ LoadFonts(void)
     if (!fontBlock) return;
     fe = (FontEnumStruct *) MemLock(fontBlock);
     /* FEF_OUTLINES oder FEF_BITMAPS ist Pflicht (EC-Kernel prueft das) */
+    /*
+     * GrEnumFonts füllt höchstens MAX_FONT_LIST Einträge, alphabetisch,
+     * Umriss- und Bitmapschriften; danach je Schrift prüfen, ob eine
+     * Umrissschrift zur ID verfügbar ist.
+     */
     numFonts = GrEnumFonts(fe, MAX_FONT_LIST,
                            FEF_ALPHABETIZE | FEF_OUTLINES | FEF_BITMAPS, 0);
     for (i = 0; i < numFonts; i++) {
@@ -2678,6 +3550,11 @@ LoadFonts(void)
 }
 
 /* Bitmapgroesse waehlen, die der gewuenschten Bildschirmgroesse am naechsten liegt */
+/*
+ * PickBitmapSize: vorhandene Bitmapgröße mit kleinstem Abstand zu
+ * want, oder 0 ohne Größen; so bleibt das Muster lesbar statt
+ * krumm skaliert zu werden.
+ */
 static word
 PickBitmapSize(const FontExtra *fx, word want)
 {
@@ -2694,6 +3571,12 @@ PickBitmapSize(const FontExtra *fx, word want)
 }
 
 /* Art der Schrift aus dem Hersteller-Teil der Font-ID */
+/*
+ * FontMakerText: Art der Schrift als Text. Die oberen vier Bit der
+ * Font-ID nennen den Hersteller (TrueType, Nimbus, Bitstream,
+ * Adobe, Agfa); sonst entscheidet FX_outline zwischen Umriss und
+ * Bitmap.
+ */
 static const char *
 FontMakerText(FontID id, const FontExtra *fx)
 {
@@ -2708,6 +3591,13 @@ FontMakerText(FontID id, const FontExtra *fx)
     }
 }
 
+/*
+ * DrawFontsPage: Schriftenseite mit Kopfzeile (Anzahl, TrueType-
+ * Treiber), Spaltenköpfen und rollbarer Liste: Name, Datei, ID,
+ * Art/Größen und Muster in der Schrift selbst. Nicht geladene
+ * TTF-Dateien stehen rot am Ende. Lädt die Liste bei Bedarf und
+ * sperrt fontBlock nur während des Zeichnens.
+ */
 static void
 DrawFontsPage(GStateHandle gs)
 {
@@ -2747,6 +3637,9 @@ DrawFontsPage(GStateHandle gs)
         GrDrawText(gs, 24, FONT_LIST_Y, STR(@StrKeineSchriften), 0);
         return;
     }
+    /*
+     * Rollposition ans Listenende klemmen wie bei den Berichtsseiten.
+     */
     pos = scrollPos[PG_SCHRIFTEN];
     if (pos + vr > total) pos = (total > vr) ? total - vr : 0;
     scrollPos[PG_SCHRIFTEN] = pos;
@@ -2755,6 +3648,10 @@ DrawFontsPage(GStateHandle gs)
     tm = TTF_MISSING(fe);
     y = FONT_LIST_Y;
     for (i = pos; i < total && i < pos + vr; i++) {
+    /*
+     * Jede zweite sichtbare Zeile bekommt einen hellen Streifen
+     * (25-Prozent-Maske), danach Maske wieder auf voll stellen.
+     */
         if ((i - pos) & 1) {
             GrSetAreaColor(gs, CF_INDEX, C_LIGHT_GRAY, 0, 0);
             GrSetAreaMaskSys(gs, SDM_25);
@@ -2797,6 +3694,13 @@ DrawFontsPage(GStateHandle gs)
             }
         }
         GrDrawText(gs, 318, y + 3, b, 0);
+    /*
+     * Muster in eigener Schrift, mit Ausschnitt auf die Spalte, damit
+     * breite Schriften nicht in die Nachbarzeile laufen. Bitmap-
+     * schriften: Seitenskalierung mit Kehrwert aufheben und die
+     * nächstliegende vorhandene Größe in Bildpunkten wählen; Umriss-
+     * schriften einfach in 14 Punkt. Zustand danach wiederherstellen.
+     */
         /* Muster in der Schrift selbst */
         GrSaveState(gs);
         GrSetClipRect(gs, PCT_REPLACE, 424, y - 2, PAGE_W - 34, y + FONT_ROW_H - 3);
@@ -2828,6 +3732,11 @@ DrawFontsPage(GStateHandle gs)
  *              Seite Klang (Sound-Bibliothek)
  ***********************************************************************/
 
+/*
+ * KlangButtonRect: Rechteck des Knopfs i (0 bis 3) in Reihe row
+ * (0 Abspielen, 1 Instrument) nach r; eine Stelle für Zeichnen
+ * und Klickprüfung, damit beide übereinstimmen.
+ */
 static void
 KlangButtonRect(word row, word i, Rectangle *r)
 {
@@ -2837,6 +3746,10 @@ KlangButtonRect(word row, word i, Rectangle *r)
     r->R_bottom = r->R_top + KL_BTN_H;
 }
 
+/*
+ * KlangButtonText: Beschriftung desselben Knopfs; Reihe 0 sind
+ * die vier Klänge, Reihe 1 die vier Instrumente.
+ */
 static const char *
 KlangButtonText(word row, word i)
 {
@@ -2856,6 +3769,10 @@ KlangButtonText(word row, word i)
     }
 }
 
+/*
+ * DrawKlangButton: ein Klangknopf; das gewählte Instrument ist
+ * dunkelblau, alle anderen hellblau, Text weiß und fett.
+ */
 static void
 DrawKlangButton(GStateHandle gs, word row, word i)
 {
@@ -2872,6 +3789,11 @@ DrawKlangButton(GStateHandle gs, word row, word i)
     GrDrawText(gs, r.R_left + 8, r.R_top + 6, KlangButtonText(row, i), 0);
 }
 
+/*
+ * DrawKlangStatus: löscht nur die Statuszeile unter den Knöpfen
+ * und schreibt soundStatus neu, falls vorhanden. So kann ein
+ * Klick die Zeile ändern, ohne die ganze Seite neu zu zeichnen.
+ */
 static void
 DrawKlangStatus(GStateHandle gs)
 {
@@ -2884,6 +3806,12 @@ DrawKlangStatus(GStateHandle gs)
     }
 }
 
+/*
+ * DrawKlangPage: Klangseite mit Treiberzeilen aus GEOS.INI und
+ * BLASTER, Hinweistext, zwei Knopfreihen und Statuszeile. Die
+ * Zeilen nutzen DrawRow über eine örtliche ReportRow; das Makro
+ * KROW füllt sie und rückt y weiter.
+ */
 static void
 DrawKlangPage(GStateHandle gs)
 {
@@ -2919,9 +3847,18 @@ DrawKlangPage(GStateHandle gs)
 }
 
 /* Musik aus songBuf (Ereignisliste der Sound-Bibliothek) */
+/*
+ * songLen ist die Füllhöhe von songBuf; das Makro SB hängt ein
+ * Ereigniswort an, solange Platz ist, und schützt so den Puffer.
+ */
 static word songLen;
 #define SB(w)  { if (songLen < SONG_MAX) songBuf[songLen++] = (word) (w); }
 
+/*
+ * StopMusic: hält ein laufendes Musikstück an und gibt es frei;
+ * ohne musicHandle passiert nichts. Vor jedem neuen Stück und
+ * beim Schließen aufgerufen.
+ */
 static void
 StopMusic(void)
 {
@@ -2932,6 +3869,11 @@ StopMusic(void)
     }
 }
 
+/*
+ * SongNote: hängt eine Note an songBuf: Stimme an mit Frequenz
+ * und Lautstärke MF, warten ms minus ein Achtel, Stimme aus,
+ * ein Achtel Pause. Die kleine Pause trennt gleiche Töne hörbar.
+ */
 static void
 SongNote(word voice, word freq, word ms)
 {
@@ -2941,6 +3883,13 @@ SongNote(word voice, word freq, word ms)
     SB(SSDTT_MSEC);   SB(ms / 8);
 }
 
+/*
+ * PlaySong: baut Klang which (0 Ton A, 1 Tonleiter, 2 Entchen,
+ * 3 Akkord) als Ereignisliste in songBuf, meldet sie bei der
+ * Sound-Bibliothek an und spielt sie. Verändert musicHandle und
+ * soundStatus (spielt gerade oder Fehlernummer). Vorher wird ein
+ * laufendes Stück gestoppt.
+ */
 static void
 PlaySong(word which)
 {
@@ -2960,6 +3909,10 @@ PlaySong(word which)
 
     StopMusic();
     songLen = 0;
+    /*
+     * Erst je Stimme das gewählte Instrument einstellen; der Akkord
+     * braucht drei Stimmen, alles andere eine.
+     */
     for (i = 0; i < voices; i++) {
         SB(SSE_CHANGE); SB(i); SB(instrument); SB(IT_STANDARD_TABLE);
     }
@@ -2971,6 +3924,11 @@ PlaySong(word which)
         for (i = 0; i < 8; i++) SongNote(0, scale[i], 300);
         break;
     case 2:
+    /*
+     * Entchen: Paare aus Note und Achteln, ein Achtel sind 150 ms;
+     * das Paar 0,0 beendet die Liste. Ton A klingt 1000 ms, die
+     * Tonleiter 300 ms je Ton, der Akkord 1500 ms.
+     */
         for (i = 0; duck[i]; i += 2) SongNote(0, duck[i], duck[i + 1] * 150);
         break;
     default:            /* Akkord C-E-G, drei Stimmen gleichzeitig */
@@ -2985,6 +3943,11 @@ PlaySong(word which)
     }
     SB(SSE_GENERAL); SB(GE_END_OF_SONG);
 
+    /*
+     * Anmelden und abspielen; 125 ist das Tempo der Bibliothek, die
+     * genaue Einheit steht nicht im Code. Bei Fehler wird ein halb
+     * angemeldetes Stück wieder freigegeben und die Nummer gezeigt.
+     */
     err = SoundAllocMusic(songBuf, voices, &musicHandle);
     if (!err) {
         err = SoundPlayMusic(musicHandle, SP_STANDARD, 125, 0);
@@ -3000,11 +3963,22 @@ PlaySong(word which)
 }
 #undef SB
 
+/*
+ * Instrumenten-Nummern der Sound-Bibliothek in Knopfreihenfolge:
+ * Klavier, Orgel, Flöte, Xylophon.
+ */
 static const word instrPatches[4] = {
     IP_ACOUSTIC_GRAND_PIANO, IP_CHURCH_ORGAN, IP_FLUTE, IP_XYLOPHONE
 };
 
 /* Klick auf der Klangseite; TRUE, wenn ein Knopf getroffen wurde */
+/*
+ * KlangClick: prüft einen Klick in Seitenkoordinaten gegen alle
+ * acht Knöpfe. Reihe 0 spielt den Klang, Reihe 1 wählt das
+ * Instrument und zeichnet nur die Instrumentenreihe neu; danach
+ * Statuszeile neu. Rückgabe TRUE bei Treffer. gs darf NullHandle
+ * sein, dann wird nur der Zustand geändert.
+ */
 static Boolean
 KlangClick(GStateHandle gs, sword x, sword y)
 {
@@ -3039,6 +4013,12 @@ KlangClick(GStateHandle gs, sword x, sword y)
  *              Ganze Seite zeichnen
  ***********************************************************************/
 
+/*
+ * UpdateWindowSizes: merkt Fenstergröße und Bildschirmgröße.
+ * Vom Fenster des GState geht es über die Elternkette bis zum
+ * obersten Fenster, dessen Ausdehnung der Bildschirm ist.
+ * Verändert winW/winH/screenW/screenH, ohne Fenster nichts.
+ */
 static void
 UpdateWindowSizes(WindowHandle win)
 {
@@ -3061,6 +4041,13 @@ UpdateWindowSizes(WindowHandle win)
 }
 
 /* Skalierung, Dokumentgroesse und Schrift aus der Groesse der Ansicht */
+/*
+ * ComputeLayout: aus der Ansichtsgröße vw/vh Skalierung, Dokument-
+ * größe, Zentrierung und Bildschirmschrift berechnen. Rückgabe
+ * TRUE, wenn sich die Dokumentgröße geändert hat (dann muss die
+ * Geometrie neu berechnet werden). Verändert gScale, gOffX/Y,
+ * docW/docH, viewW/viewH und screenFont.
+ */
 static Boolean
 ComputeLayout(word vw, word vh)
 {
@@ -3070,6 +4057,12 @@ ComputeLayout(word vw, word vh)
     if (!vw || !vh) return FALSE;
     viewW = vw;
     viewH = vh;
+    /*
+     * WWFixed-Rechnung: Faktor mal 65536, kleinerer von Breite und
+     * Höhe gewinnt, damit die Seite ganz sichtbar bleibt; unter 1,0
+     * wird nicht verkleinert, stattdessen erscheinen Rollbalken.
+     * Dokument ist mindestens so groß wie die Ansicht.
+     */
     sx = ((dword) vw << 16) / PAGE_W;
     sy = ((dword) vh << 16) / PAGE_H;
     gScale = (sx < sy) ? sx : sy;
@@ -3085,6 +4078,11 @@ ComputeLayout(word vw, word vh)
 }
 
 /* Fenster-/Dokumentkoordinate -> Seitenkoordinate (640 x 460) */
+/*
+ * ToPage: rechnet Mauskoordinaten aus dem Dokument zurück in
+ * Seitenkoordinaten: Verschiebung abziehen, durch gScale teilen
+ * (wieder WWFixed, daher schieben und teilen). Verändert x und y.
+ */
 static void
 ToPage(sword *x, sword *y)
 {
@@ -3092,6 +4090,10 @@ ToPage(sword *x, sword *y)
     *y = (sword) ((((sdword) *y - gOffY) << 16) / (sdword) gScale);
 }
 
+/*
+ * ApplyPageTransform: stellt Verschiebung und Skalierung im GState
+ * ein, sodass alle Zeichenbefehle in 640 x 460 denken dürfen.
+ */
 static void
 ApplyPageTransform(GStateHandle gs)
 {
@@ -3099,6 +4101,11 @@ ApplyPageTransform(GStateHandle gs)
     GrApplyScale(gs, gScale, gScale);
 }
 
+/*
+ * DrawAll: Rahmen plus Inhalt der aktuellen Seite zeichnen.
+ * Berichtsseiten bauen vorher den Bericht neu; Leistung, Grafik,
+ * Eingabe, Schriften und Klang haben eigene Zeichenfunktionen.
+ */
 static void
 DrawAll(GStateHandle gs)
 {
@@ -3116,6 +4123,9 @@ DrawAll(GStateHandle gs)
     }
 }
 
+/*
+ * Ab hier Codesegment OutputCode: Textbericht, Messung, Druck.
+ */
 #pragma code_seg("OutputCode")
 
 /***********************************************************************
@@ -3123,6 +4133,14 @@ DrawAll(GStateHandle gs)
  ***********************************************************************/
 
 /* baut den Bericht in einen Block; forFile: DOS-Zeilenenden + Spalten */
+/*
+ * ReportText: baut den ganzen Bericht als Text in einen neuen
+ * Speicherblock und gibt dessen Handle zurück (NullHandle bei
+ * Speichermangel); lenOut bekommt die Länge. forFile TRUE heißt
+ * DOS-Zeilenenden, Spalten mit Leerzeichen und Umwandlung in den
+ * DOS-Zeichensatz; FALSE heißt Tabulatoren für die Zwischenablage
+ * und CR als Zeilenende. Aufrufer gibt den Block frei.
+ */
 static MemHandle
 ReportText(Boolean forFile, word *lenOut)
 {
@@ -3130,6 +4148,11 @@ ReportText(Boolean forFile, word *lenOut)
     char     *p;
     word      len = 0, i, pg;
     char      line[160], dt[40];
+    /*
+     * 16 KB Puffer; das Makro ADD hängt nur an, solange noch Platz
+     * ist, der Bericht wird also notfalls abgeschnitten statt über-
+     * zulaufen. NL ist das jeweilige Zeilenende.
+     */
     const word size = 16000;
 
     BuildReport();
@@ -3162,6 +4185,10 @@ ReportText(Boolean forFile, word *lenOut)
 #undef ADD
 #undef NL
     p[len] = 0;
+    /*
+     * Für die Datei in den DOS-Zeichensatz wandeln, unbekannte
+     * Zeichen werden Fragezeichen; die Zwischenablage bleibt GEOS.
+     */
     if (forFile) {
         LocalGeosToDos(p, len, '?');
     }
@@ -3174,8 +4201,20 @@ ReportText(Boolean forFile, word *lenOut)
  *              Leistungsmessung (mit Animation im Testfeld)
  ***********************************************************************/
 
+/*
+ * Ober- und Unterkante des Testfelds während der Messung, von der
+ * Messmethode gesetzt und von BenchRun für Zufallspositionen
+ * genutzt.
+ */
 static word  tTop, tBottom;
 
+/*
+ * BenchRun: misst eine Operation op etwa eine halbe Sekunde lang
+ * an Zufallsstellen im Testfeld: 0 Rechtecke, 1 Texte, 2 Ellipsen,
+ * 3 Bitmaps, 4 Speicherblöcke anfordern/freigeben (ohne Zeichnen,
+ * gs darf dann NullHandle sein). Rückgabe: Vorgänge je Sekunde,
+ * auf 65535 begrenzt.
+ */
 static word
 BenchRun(GStateHandle gs, word op)
 {
@@ -3188,6 +4227,11 @@ BenchRun(GStateHandle gs, word op)
     start = TimerGetCount();
     end = start + B_TICKS;
 
+    /*
+     * Auf Tickgrenze starten, bis B_TICKS zählen; die Obergrenze
+     * 0xfff0 verhindert Überlauf der Hochrechnung. Position so
+     * wählen, dass das 40 x 24 große Testobjekt im Feld bleibt.
+     */
     while (TimerGetCount() < end && n < 0xfff0) {
         x = (sword) (24 + Rnd(PAGE_W - 48 - 60));
         y = (sword) (tTop + 4 + Rnd(tBottom - tTop - 40));
@@ -3216,11 +4260,21 @@ BenchRun(GStateHandle gs, word op)
     }
     ticks = TimerGetCount() - start;
     if (!ticks) ticks = 1;
+    /*
+     * Auf eine Sekunde hochrechnen: 60 Ticks sind eine Sekunde, ticks
+     * die wirklich vergangene Zeit; Null wird vorher zu eins.
+     */
     n = n * 60 / ticks;
     return (n > 0xffff) ? 0xffff : (word) n;
 }
 
 /* Gleitkomma ueber die Math-Bibliothek (Watcom -fpc: Aufrufe statt FPU-Code) */
+/*
+ * BenchFloat: Gleitkomma-Operationen je Sekunde über die Math-
+ * Bibliothek. Je Durchlauf 20 mal drei Operationen (mal, plus,
+ * geteilt) zählen als 60; Ergebnis landet in fSink gegen Weg-
+ * werfen. Rückgabe wie bei BenchRun hochgerechnet.
+ */
 static dword
 BenchFloat(void)
 {
@@ -3244,6 +4298,13 @@ BenchFloat(void)
     return n * 60 / ticks;
 }
 
+/*
+ * BenchFile: schreibt und liest eine Testdatei FGTEST.TMP im
+ * STATE-Ordner in 4-KB-Blöcken, je etwa eine halbe Sekunde, und
+ * setzt bFileW/bFileR in KB je Sekunde. Datei wird danach
+ * gelöscht, Verzeichnis und Puffer wieder freigegeben; bei Fehler
+ * bleiben die Werte 0.
+ */
 static void
 BenchFile(void)
 {
@@ -3257,6 +4318,11 @@ BenchFile(void)
     mh = MemAlloc(4096, HF_SWAPABLE, HAF_ZERO_INIT);
     if (!mh) return;
     buf = (byte *) MemLock(mh);
+    /*
+     * Puffer mit Muster füllen, damit nicht nur Nullen geschrieben
+     * werden; die Datei wird danach neu angelegt beziehungsweise
+     * abgeschnitten, falls sie schon vorhanden ist.
+     */
     for (i = 0; i < 4096; i++) buf[i] = (byte) i;
 
     FilePushDir();
@@ -3267,6 +4333,11 @@ BenchFile(void)
     if (fh) {
         bytes = 0;
         start = TimerGetCount();
+    /*
+     * Schreiben bis Zeit um oder 512 KB erreicht sind, dann mit
+     * FileCommit wirklich auf die Platte bringen, bevor die Zeit
+     * genommen wird; sonst misst man nur den Zwischenspeicher.
+     */
         while (TimerGetCount() - start < B_TICKS && bytes < 512L * 1024) {
             if (FileWrite(fh, buf, 4096, FALSE) != 4096) break;
             bytes += 4096;
@@ -3307,6 +4378,11 @@ BenchFile(void)
  *              Druck
  ***********************************************************************/
 
+/*
+ * ReportProgress: meldet der Drucksteuerung pc die nächste Seite
+ * und gibt zurück, ob weiter gedruckt werden darf (FALSE heißt
+ * Benutzer hat abgebrochen). @call wartet auf diese Antwort.
+ */
 static Boolean
 ReportProgress(optr pc, word page)
 {
@@ -3314,6 +4390,12 @@ ReportProgress(optr pc, word page)
 }
 
 /* Layout fuer den Druck; gs == 0: nur Seiten zaehlen */
+/*
+ * PrintReport: legt den Bericht auf A4-Seiten aus und zeichnet
+ * ihn in gs, oder zählt mit gs gleich NullHandle nur die Seiten.
+ * totalPages steht in der Kopfzeile Seite x von y. Rückgabe ist
+ * die Seitenzahl, oder 0 bei Abbruch über ReportProgress.
+ */
 static word
 PrintReport(GStateHandle gs, word totalPages, optr pc)
 {
@@ -3323,6 +4405,11 @@ PrintReport(GStateHandle gs, word totalPages, optr pc)
 
     DateTimeText(dt);
 
+    /*
+     * Kopfzeile mit Titel, Datum und Seitenzahl, Inhalt zwischen
+     * PR_TOP und PR_BOTTOM. PR_NEED bricht vor einem Block um, wenn
+     * er nicht mehr passt: neue Seite, Fortschritt melden, Kopf neu.
+     */
 #define PR_TOP      (PR_MARGIN + 30)
 #define PR_BOTTOM   (PR_H - PR_MARGIN)
 
@@ -3351,6 +4438,12 @@ PrintReport(GStateHandle gs, word totalPages, optr pc)
         PR_HEADER(); \
     }
 
+    /*
+     * Jede Berichtsseite mit großem Titel, darunter Überschriften
+     * und Zeilen in Druckschrift URW Sans; y rückt je Zeile 12 Punkt
+     * weiter, auch im Zählmodus ohne Zeichnen, damit die Seitenzahl
+     * dieselbe ist wie beim echten Druck.
+     */
     PR_HEADER();
     for (pg = 0; pg < NUM_REPORT; pg++) {
         PR_NEED(36);
@@ -3385,12 +4478,21 @@ PrintReport(GStateHandle gs, word totalPages, optr pc)
     return page;
 }
 
+/*
+ * Ab hier Codesegment MethodCode: die Nachrichtenhandler.
+ */
 #pragma code_seg("MethodCode")
 
 /***********************************************************************
  *              Methoden: GTProcessClass
  ***********************************************************************/
 
+/*
+ * Öffnen der Anwendung: Textressource für die ganze Laufzeit
+ * sperren, Zeigertabellen und Zahlenformate vorbereiten, dann
+ * @callsuper die Oberklasse Fenster und Objekte öffnen lassen,
+ * Farbmodus erfragen und die Test-Bitmaps bauen.
+ */
 @method GTProcessClass, MSG_GEN_PROCESS_OPEN_APPLICATION
 {
     DisplayScheme ds;
@@ -3399,6 +4501,10 @@ PrintReport(GStateHandle gs, word totalPages, optr pc)
 
     MemLock(OptrToHandle(@StrRechner));     /* Texte fuer die ganze Laufzeit */
     InitStrings();
+    /*
+     * Trennzeichen aus den Voreinstellungen übernehmen; fehlt das
+     * Dezimalzeichen, bleibt es beim Komma.
+     */
     LocalGetNumericFormat(&nf);              /* Trennzeichen aus den Voreinstellungen */
     thouSep = (char) nf.thousandsSeparator;
     decSep  = (char) nf.decimalSeparator;
@@ -3409,6 +4515,12 @@ PrintReport(GStateHandle gs, word totalPages, optr pc)
     MakeBitmaps();
 }
 
+/*
+ * Schließen: Musik stoppen, Schriftenblock freigeben, Oberklasse
+ * schließen lassen und erst danach die Textressource entsperren,
+ * weil bis dahin noch Texte gebraucht werden können. Rückgabe
+ * ist das Handle der Oberklasse für den Zustandsblock.
+ */
 @method GTProcessClass, MSG_GEN_PROCESS_CLOSE_APPLICATION
 {
     MemHandle mh;
@@ -3423,11 +4535,21 @@ PrintReport(GStateHandle gs, word totalPages, optr pc)
     return mh;
 }
 
+/*
+ * Die Drucksteuerung fragt den Dokumentnamen für Dialog und
+ * Spooler; Antwort per Nachricht an printCtrlOD, den Absender.
+ */
 @method GTProcessClass, MSG_PRINT_GET_DOC_NAME
 {
     @call printCtrlOD::MSG_PRINT_CONTROL_SET_DOC_NAME(STR(@StrFreeGEOSTest));
 }
 
+/*
+ * Druckbeginn: Bericht bauen, Seiten zählen, Seitenbereich melden
+ * und dann wirklich drucken. Erfolg wird mit PRINTING_COMPLETED
+ * und Statuszeile gemeldet, Abbruch mit PRINTING_CANCELLED.
+ * @send, weil keine Antwort gebraucht wird.
+ */
 @method GTProcessClass, MSG_PRINT_START_PRINTING
 {
     word pages;
@@ -3444,6 +4566,12 @@ PrintReport(GStateHandle gs, word totalPages, optr pc)
     }
 }
 
+/*
+ * Bericht speichern (Menü Datei): Textblock bauen, als FGTEST.TXT
+ * in den DOCUMENT-Ordner schreiben (vorhandene Datei abschneiden)
+ * und Erfolg oder Fehler in der Fußzeile melden. Verzeichnis wird
+ * gesichert und wiederhergestellt, Block danach freigegeben.
+ */
 @method GTProcessClass, MSG_GT_PROCESS_SAVE_REPORT
 {
     MemHandle  mh;
@@ -3471,6 +4599,12 @@ PrintReport(GStateHandle gs, word totalPages, optr pc)
         STR(@StrSpeichernFehlgeschlagenDOCUM));
 }
 
+/*
+ * Bericht kopieren: Textblock bauen und über ein Textobjekt in
+ * die Zwischenablage legen, damit GeoWrite ihn mit Tabulatoren
+ * als Spalten einfügen kann. Fehler beim Block meldet die Fuß-
+ * zeile; sonst Erfolgsmeldung. Block wird nach dem Kopieren frei.
+ */
 @method GTProcessClass, MSG_GT_PROCESS_COPY_REPORT
 {
     MemHandle mh;
@@ -3499,6 +4633,13 @@ PrintReport(GStateHandle gs, word totalPages, optr pc)
 
 /* Ansicht geoeffnet / Groesse geaendert: neu skalieren; wenn sich die
  * Dokumentgroesse aendert, Geometrie neu berechnen (Rollbalken) */
+/*
+ * ViewResized: neue Ansichtsgröße übernehmen; ändert sich die
+ * Dokumentgröße, Geometrie als ungültig markieren (Rollbalken neu
+ * berechnen, verzögert über die Anwendungswarteschlange), und die
+ * Seite auf jeden Fall neu zeichnen lassen. @send, weil das
+ * Neuzeichnen nicht sofort geschehen muss.
+ */
 static void
 ViewResized(word w, word h)
 {
@@ -3509,18 +4650,32 @@ ViewResized(word w, word h)
     @send GTPage::MSG_VIS_INVALIDATE();
 }
 
+/*
+ * Ansicht wurde geöffnet: erst Oberklasse, dann Layout aus der
+ * mitgelieferten Ansichtsgröße berechnen.
+ */
 @method GTContentClass, MSG_META_CONTENT_VIEW_WIN_OPENED
 {
     @callsuper();
     ViewResized(viewWidth, viewHeight);
 }
 
+/*
+ * Ansicht hat neue Größe: wie beim Öffnen neu skalieren und
+ * neu zeichnen; so wächst die Seite mit dem Fenster.
+ */
 @method GTContentClass, MSG_META_CONTENT_VIEW_SIZE_CHANGED
 {
     @callsuper();
     ViewResized(viewWidth, viewHeight);
 }
 
+/*
+ * Tastatur am Inhalt: normale Tastendrücke gehen als eigene
+ * Nachricht an die Seite. Alt/Strg-Kombinationen (Menükürzel),
+ * Loslassen und reine Umschalttasten bleiben bei der UI über
+ * @callsuper, sonst wären Menüs per Tastatur unerreichbar.
+ */
 @method GTContentClass, MSG_META_KBD_CHAR
 {
     /* Alt/Strg-Kombinationen (Menükürzel) und Loslassen an die UI */
@@ -3538,6 +4693,12 @@ ViewResized(word w, word h)
  ***********************************************************************/
 
 /* Direkt zeichnen (ausserhalb von MSG_VIS_DRAW) */
+/*
+ * BeginDirect: GState zum sofortigen Zeichnen außerhalb von
+ * MSG_VIS_DRAW holen (zum Beispiel nach Klick oder Taste) und die
+ * Seiten-Transformation einstellen. Aufrufer muss ihn mit
+ * GrDestroyState freigeben; NullHandle heißt Zeichnen entfällt.
+ */
 static GStateHandle
 BeginDirect(optr obj)
 {
@@ -3549,11 +4710,21 @@ BeginDirect(optr obj)
 }
 
 /* Groesse = Fenster bzw. Mindestseite (dann mit Rollbalken) */
+/*
+ * Die UI fragt die gewünschte Größe der Seite: die Dokumentgröße
+ * aus ComputeLayout, also Fenstergröße oder Mindestseite.
+ */
 @method GTPageClass, MSG_VIS_RECALC_SIZE
 {
     return MAKE_SIZE_DWORD(docW, docH);
 }
 
+/*
+ * Zeichnen auf Anforderung der UI: Fenstergrößen merken, ganzen
+ * Bereich hellgrau füllen, Transformation setzen und DrawAll.
+ * GrSaveState/GrRestoreState geben den GState unverändert zurück,
+ * wie die UI ihn übergeben hat.
+ */
 @method GTPageClass, MSG_VIS_DRAW
 {
     UpdateWindowSizes(GrGetWinHandle(gstate));
@@ -3565,6 +4736,12 @@ BeginDirect(optr obj)
     GrRestoreState(gstate);
 }
 
+/*
+ * Seite wechseln: Reiter im Menü Seite gleichziehen (ohne dessen
+ * Nachricht erneut auszulösen), curPage setzen, Statusmeldung
+ * löschen und ganze Seite neu zeichnen. @call, damit das Neu-
+ * zeichnen sofort geschieht.
+ */
 @method GTPageClass, MSG_GT_PAGE_SET_PAGE
 {
     if (page < NUM_TABS) {
@@ -3576,34 +4753,61 @@ BeginDirect(optr obj)
     @call self::MSG_VIS_REDRAW_ENTIRE_OBJECT();
 }
 
+/*
+ * Auswahl im Menü Seite: selection ist die Seitennummer aus
+ * GII_identifier und wird an MSG_GT_PAGE_SET_PAGE weitergereicht.
+ */
 @method GTPageClass, MSG_GT_PAGE_MENU_PAGE
 {
     @call self::MSG_GT_PAGE_SET_PAGE(selection);
 }
 
 /* Hilfe-Kontexte je Seite (in der Hilfedatei als Kontext anlegen) */
+/*
+ * Hilfekontext je Seite in Seitenreihenfolge; die Namen müssen als
+ * Kontexte in der Hilfedatei FGTest Hilfe angelegt sein.
+ */
 static const char * const helpContexts[10] = {
     "Uebersicht", "System", "Speicher", "Bildschirm", "GEOS",
     "Leistung", "Grafik", "Eingabe", "Schriften", "Klang"
 };
 
 /* Hilfe-Inhaltsverzeichnis (sonst ueber das ? in der Titelleiste) */
+/*
+ * Hilfe-Nachricht (Menü beziehungsweise Taste): Inhaltsverzeichnis
+ * der Hilfedatei öffnen; seitenbezogene Hilfe macht die Taste H.
+ */
 @method GTPageClass, MSG_GT_PAGE_HELP
 {
     HelpSendHelpNotification(HT_NORMAL_HELP, "TOC", HELP_FILE);
 }
 
+/*
+ * Info-Nachricht: den Info-Dialog öffnen lassen.
+ */
 @method GTPageClass, MSG_GT_PAGE_INFO
 {
     @send GTAboutDialog::MSG_GEN_INTERACTION_INITIATE();
 }
 
+/*
+ * Statusmeldung setzen und Fußzeile neu zeichnen; msg muss auf
+ * einen Text zeigen, der gültig bleibt (Ressource oder statisch).
+ */
 @method GTPageClass, MSG_GT_PAGE_STATUS
 {
     statusMsg = msg;
     @call self::MSG_VIS_REDRAW_ENTIRE_OBJECT();
 }
 
+/*
+ * Messung starten: zur Leistungsseite wechseln, Status und Knopf
+ * auf Messung läuft stellen, Schleifen messen und dann die
+ * Grafiktests sichtbar im Testfeld laufen lassen. Danach Speicher,
+ * Datei und Gleitkomma ohne Animation, benchDone setzen und mit
+ * Status Messung fertig neu zeichnen. Läuft im Prozess-Thread,
+ * das Fenster reagiert währenddessen nicht.
+ */
 @method GTPageClass, MSG_GT_PAGE_MEASURE
 {
     GStateHandle gs;
@@ -3613,6 +4817,11 @@ static const char * const helpContexts[10] = {
     @call self::MSG_VIS_REDRAW_ENTIRE_OBJECT();
 
     MeasureLoops();
+    /*
+     * Direkt zeichnen, weil die Animation während der Messung laufen
+     * soll und nicht erst beim nächsten MSG_VIS_DRAW; Ausschnitt auf
+     * das Testfeld, damit Zufallsobjekte nicht herausragen.
+     */
     pself = ObjDerefVis(oself);
     gs = BeginDirect(oself);
     if (gs) {
@@ -3631,6 +4840,9 @@ static const char * const helpContexts[10] = {
         GrRestoreState(gs);
         GrDestroyState(gs);
     }
+    /*
+     * Speicher-, Datei- und Gleitkommatest brauchen kein Zeichnen.
+     */
     bMem = BenchRun(NullHandle, 4);
     BenchFile();
     bFloat = BenchFloat();
@@ -3640,12 +4852,24 @@ static const char * const helpContexts[10] = {
 }
 
 /* Tastatur */
+/*
+ * Taste auf der Seite (von GTContent weitergereicht): auf der
+ * Eingabeseite wird jede Taste nur angezeigt. Sonst Seitenwahl
+ * 1 bis 0, Blättern mit N/P/Leertaste, Rollen mit Pfeilen, Plus/
+ * Minus und Bild auf/ab, M messen, S speichern, K kopieren,
+ * H/?/F1 Hilfe zur Seite, I Info, Esc Übersicht.
+ */
 @method GTPageClass, MSG_GT_PAGE_KEY
 {
     word lo = character & 0xff;
     Boolean ctrl = ((character >> 8) == CS_CONTROL);
     word n;
 
+    /*
+     * Eingabeseite: Einträge eine Stelle nach hinten schieben, neue
+     * Taste oben eintragen, Liste bei MAX_KEYS kappen und nur die
+     * Tastenliste neu zeichnen statt der ganzen Seite.
+     */
     if (curPage == PG_EINGABE) {
         GStateHandle gs;
         word i;
@@ -3665,6 +4889,12 @@ static const char * const helpContexts[10] = {
         return;
     }
 
+    /*
+     * Rollen nur innerhalb der Zeilenzahl n und des sichtbaren
+     * Fensters; Bild auf/ab springt um eine Fensterhöhe. Seiten-
+     * wechsel und Aktionen gehen als Nachrichten weiter, Speichern
+     * und Kopieren an den Prozess, Messen und Info an die Seite.
+     */
     n = PageLines(curPage);
     if (!ctrl && lo >= '1' && lo <= '9') {
         @call self::MSG_GT_PAGE_SET_PAGE(lo - '1');
@@ -3717,12 +4947,23 @@ static const char * const helpContexts[10] = {
 
 /* ---------- Maus: eigene Vis-Klasse mit Mausgriff ---------- */
 
+/*
+ * InRect: TRUE, wenn Punkt x/y im Rechteck links/oben/rechts/unten
+ * liegt, Ränder zählen mit. Für Knopf und Malfläche gebraucht.
+ */
 static Boolean
 InRect(sword x, sword y, sword l, sword t, sword r, sword b)
 {
     return x >= l && x <= r && y >= t && y <= b;
 }
 
+/*
+ * Linke Maustaste gedrückt: Koordinate in Seitenkoordinaten
+ * umrechnen, Nachricht als verarbeitet markieren und der Ansicht
+ * den Fokus geben, damit Tasten danach hier ankommen. Dann der
+ * Reihe nach Reiter, Rollpfeile, Messen-Knopf, Klangknöpfe und
+ * zuletzt die Eingabeseite mit Malfläche prüfen.
+ */
 @method GTPageClass, MSG_META_START_SELECT
 {
     sword x = xPosition, y = yPosition;
@@ -3737,6 +4978,11 @@ InRect(sword x, sword y, sword l, sword t, sword r, sword b)
         @call self::MSG_GT_PAGE_SET_PAGE((x - 8) / TAB_W);
         return;
     }
+    /*
+     * Klick auf die Pfeile rollt um vier Zeilen; die Trefferfläche ist
+     * etwas größer als das gezeichnete Dreieck. Nach unten darf die
+     * Position zu weit laufen, DrawReportPage klemmt sie beim Zeichnen.
+     */
     /* Rollpfeile */
     n = PageLines(curPage);
     if (n > VisRows(curPage) && x >= 608 && x <= 628) {
@@ -3767,6 +5013,13 @@ InRect(sword x, sword y, sword l, sword t, sword r, sword b)
         return;
     }
 
+    /*
+     * Klick zählen und merken; in der Malfläche neuen Strich beginnen
+     * (Trennmarke plus Startpunkt), GTPI_drawing setzen und die Maus
+     * greifen (MSG_VIS_GRAB_MOUSE), damit Bewegungen auch außerhalb
+     * der Fläche hier ankommen. pself danach neu holen, weil der
+     * Aufruf das Objekt verschoben haben kann. Nur Mauswerte neu.
+     */
     /* Eingabeseite */
     clicks++;
     clickX = mouseX = x;
@@ -3794,6 +5047,11 @@ InRect(sword x, sword y, sword l, sword t, sword r, sword b)
 }
 
 /* Mausrad: rollt die Seite; auf der Eingabeseite wird gezaehlt */
+/*
+ * Mausrad: Bewegungen zählen; auf der Eingabeseite nur die Werte
+ * neu zeichnen, sonst um drei Zeilen rollen und an den Enden
+ * klemmen. Ohne Änderung wird nicht neu gezeichnet.
+ */
 @method GTPageClass, MSG_META_MOUSE_WHEEL_VERTICAL
 {
     sbyte w = GET_WHEEL_INFO(inputState);
@@ -3823,6 +5081,11 @@ InRect(sword x, sword y, sword l, sword t, sword r, sword b)
     @call self::MSG_VIS_REDRAW_ENTIRE_OBJECT();
 }
 
+/*
+ * Ziehen mit gedrückter Taste als eigene Nachricht: auf der
+ * Eingabeseite nur den DRAG-Zähler erhöhen; das Malen selbst
+ * läuft über MSG_META_PTR.
+ */
 @method GTPageClass, MSG_META_DRAG_SELECT
 {
     retVal->flags = MRF_PROCESSED;
@@ -3831,6 +5094,13 @@ InRect(sword x, sword y, sword l, sword t, sword r, sword b)
     }
 }
 
+/*
+ * Mausbewegung: nur auf der Eingabeseite von Belang. Position und
+ * Tastenflags merken, beim Malen Linie vom letzten Punkt zum
+ * neuen ziehen (auf die Malfläche geklemmt, mit Ausschnitt) und
+ * den Punkt merken; Mauswerte neu zeichnen. Ist die Taste nicht
+ * mehr gedrückt, Malen beenden und Mausgriff lösen.
+ */
 @method GTPageClass, MSG_META_PTR
 {
     GStateHandle gs;
@@ -3845,6 +5115,9 @@ InRect(sword x, sword y, sword l, sword t, sword r, sword b)
     mouseX = x;
     mouseY = y;
     lastBP = inputState;
+    /*
+     * Gedrückt gilt über das Tastenbit oder das Auswahl-Flag der UI.
+     */
     down = (inputState & BI_B0_DOWN) || ((inputState >> 8) & UIFA_SELECT);
 
     gs = BeginDirect(oself);
@@ -3876,6 +5149,11 @@ InRect(sword x, sword y, sword l, sword t, sword r, sword b)
     GrDestroyState(gs);
 }
 
+/*
+ * Linke Maustaste losgelassen: END-Zähler und Flags auf der
+ * Eingabeseite merken, Malen beenden und Mausgriff lösen, falls
+ * noch aktiv, dann Mauswerte neu zeichnen.
+ */
 @method GTPageClass, MSG_META_END_SELECT
 {
     retVal->flags = MRF_PROCESSED;
