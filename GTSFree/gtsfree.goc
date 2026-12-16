@@ -1,6 +1,6 @@
 /***********************************************************************
  *
- *  PROJEKT:   FreeGEOS Test 1.1
+ *  PROJEKT:   FreeGEOS Test 1.3
  *             FreeGEOS-Ausgabe von "GeoWorks 1.x Test" (GWTEST.GEO)
  *  DATEI:     gtsfree.goc
  *  LIZENZ:    MIT
@@ -91,7 +91,7 @@
  * diesen Seitenkoordinaten gezeichnet und erst beim Zeichnen auf
  * die Fenstergröße skaliert (siehe ComputeLayout/DrawAll).
  */
-#define APP_VERSION     "1.1"
+#define APP_VERSION     "1.3"
 
 #define PAGE_W          640
 #define PAGE_H          460
@@ -165,6 +165,13 @@
 #define FONT_ROW_H      22
 #define FONT_LIST_Y     (ROW_Y + 38)    /* unter Titel und Spaltenkoepfen */
 #define FONT_VIS_ROWS   ((BODY_BOTTOM - 6 - FONT_LIST_Y) / FONT_ROW_H)
+/*
+ * Die Schriftenliste rollt mit dem echten Rollbalken der GenView
+ * (siehe ComputeLayout): Das Dokument wird auf dieser Seite um
+ * die nicht sichtbaren Zeilen höher, damit die Oberfläche ihren
+ * eigenen Balken zeigt – in CUA wie CUA, in ISUI wie ISUI.
+ * Gezeichnet wird hier kein Balken mehr.
+ */
 #define MAX_FONT_LIST   200
 #define MAX_FONT_SIZES  8
 #define MAX_TTF_MISSING 40
@@ -523,6 +530,34 @@ static FontID       screenFont  = FID_ESQUIRE;
 static word         docW        = PAGE_W;   /* Dokumentgroesse (gerollt) */
 static word         docH        = PAGE_H;
 static word         viewW       = 0, viewH = 0;
+/*
+ * viewOriginX/Y: Ursprung der Ansicht in Dokument-Bildpunkten,
+ * von MSG_META_CONTENT_VIEW_ORIGIN_CHANGED gemeldet. Auf der
+ * Schriftenseite ist fontExtraPx die zusätzliche Dokumenthöhe
+ * für die nicht sichtbaren Listenzeilen und fontFrameOffY die
+ * Verschiebung, mit der Rahmen, Kopf- und Fußzeile feststehen,
+ * während nur die Liste darunter rollt (siehe DrawAll).
+ */
+static sdword       viewOriginX = 0, viewOriginY = 0;
+/*
+ * fontOriginGuard zählt selbst gesetzte Ursprünge, deren Meldung
+ * noch aussteht. Sie dürfen die gemerkte Zeilenposition nicht
+ * überschreiben: Beim Vergrößern des Fensters klemmt die Ansicht
+ * den Ursprung zwischendurch an Zwischenmaßen, und aus so einem
+ * Zwischenwert würde sonst eine falsche Zeile abgeleitet.
+ */
+static word         fontOriginGuard = 0;
+/*
+ * fontPrevPos ist die Zeilenposition vor der letzten Ursprungs-
+ * meldung. Vergrößert man das Fenster, verschiebt die Ansicht
+ * den Ursprung selbst so, dass das Dokumentende sichtbar bleibt
+ * (Ursprung + neue Ansichtshöhe = alte Dokumenthöhe); aus
+ * diesem Zwischenwert würde sonst eine falsche Zeile.
+ * ViewResized erkennt den Fall und stellt fontPrevPos wieder her.
+ */
+static word         fontPrevPos = 0;
+static word         fontExtraPx = 0;
+static sdword       fontFrameOffY = 0;
 static byte         displayType = 0;
 
 /*
@@ -908,7 +943,7 @@ static const char *modelNames[8];
 /* --- Seiten Schriften und Klang, Mausrad, Gleitkomma --- */
 @chunk char StrSchriften[] = "Schriften";
 @chunk char StrKlang[] = "Klang";
-@chunk char StrFussSchriften[] = "Pfeiltasten, + / - oder Mausrad rollen · jedes Muster in seiner eigenen Schrift · 1–9, 0 Seite";
+@chunk char StrFussSchriften[] = "Rollbalken ziehen · Pfeiltasten, + / - oder Mausrad rollen · Muster in eigener Schrift · 1–9, 0 Seite";
 @chunk char StrFussKlang[] = "Knöpfe anklicken: Klang über die Sound-Bibliothek";
 @chunk char StrInstallierteSchriften[] = "Installierte Schriften: %u";
 @chunk char StrSpName[] = "Name";
@@ -1062,6 +1097,7 @@ static const char *modelNames[8];
  */
 @object GenInteractionClass GTAboutDialog = {
     GI_visMoniker = "Info über FreeGEOS Test";
+    GI_attrs = @default | GA_KBD_SEARCH_PATH;
     GI_comp = @GTAboutLine1, @GTAboutLine2, @GTAboutLogoGlyph,
               @GTAboutLine4, @GTAboutLine5, @GTAboutOK;
     GII_visibility = GIV_DIALOG;
@@ -1073,7 +1109,7 @@ static const char *modelNames[8];
     GI_visMoniker = "FreeGEOS Test";
 }
 @object GenGlyphClass GTAboutLine2 = {
-    GI_visMoniker = "Version 1.1";
+    GI_visMoniker = "Version 1.3";
 }
 @object GenGlyphClass GTAboutLogoGlyph = {
     GI_visMoniker = list { @GTAboutLogo };
@@ -1086,11 +1122,18 @@ static const char *modelNames[8];
 }
 /*
  * OK schließt den Dialog (GA_SIGNAL_INTERACTION_COMPLETE) und ist
- * die Voreinstellung für die Eingabetaste.
+ * die Voreinstellung für die Eingabetaste. IC_OK kennzeichnet ihn
+ * als den Antwortknopf des Dialogs, und der Esc-Beschleuniger
+ * löst ihn auch mit der Esc-Taste aus; ohne beides blieb Esc im
+ * Info-Fenster wirkungslos (in FreeGEOS geprüft). Der Dialog
+ * sucht Tastaturkürzel in seinen Kindern (GA_KBD_SEARCH_PATH).
  */
 @object GenTriggerClass GTAboutOK = {
     GI_visMoniker = "OK";
-    GI_attrs = @default | GA_SIGNAL_INTERACTION_COMPLETE;
+    GI_attrs = @default | GA_SIGNAL_INTERACTION_COMPLETE
+                        | GA_KBD_SEARCH_PATH;
+    GI_kbdAccelerator = @specificUI ESCAPE;
+    ATTR_GEN_TRIGGER_INTERACTION_COMMAND = { IC_OK };
     HINT_SEEK_REPLY_BAR;
     HINT_DEFAULT_DEFAULT_ACTION;
 }
@@ -3591,12 +3634,101 @@ FontMakerText(FontID id, const FontExtra *fx)
     }
 }
 
+
+/*
+ * Echter Rollbalken der Schriftenliste: Die Hauptansicht GTView
+ * ist eine GenView und bringt ihren eigenen senkrechten Balken
+ * mit – aber nur, wenn das Dokument höher ist als die Ansicht.
+ * Darum macht ComputeLayout das Dokument auf der Schriftenseite
+ * um die nicht sichtbaren Zeilen höher. Die Oberfläche zeichnet
+ * und bedient den Balken dann selbst (Pfeile, Laufbahn, Schieber
+ * ziehen), in jeder UI in deren eigenem Stil. Hier stehen nur
+ * die Umrechnungen zwischen Zeilenposition und Ansichtsursprung.
+ * Die Hilfsfunktionen liegen im DrawCode-Segment wie das übrige
+ * Zeichnen, damit PageCode nicht zu groß wird.
+ */
+#pragma code_seg("DrawCode")
+
+/* Größte Rollposition der Schriftenliste (0, wenn alles sichtbar) */
+static word
+FontScrollMax(word total)
+{
+    return (total > FONT_VIS_ROWS) ? total - FONT_VIS_ROWS : 0;
+}
+
+/* Höhe einer Schriftzeile in Dokument-Bildpunkten (skaliert) */
+static word
+FontRowPixels(void)
+{
+    return (word) (((dword) FONT_ROW_H * gScale + 32768L) >> 16);
+}
+
+/*
+ * UpdateFontFrameOffset: Rahmen, Reiter, Kopf- und Fußzeile
+ * stehen auf der Schriftenseite fest, nur die Liste rollt
+ * darunter. Gezeichnet wird der Rahmen deshalb um den
+ * Ansichtsursprung verschoben (er bleibt dadurch an derselben
+ * Stelle im Fenster), die Listenzeilen dagegen an ihrer festen
+ * Dokumentstelle und auf das Listenrechteck beschnitten.
+ * Die Verschiebung wächst nur bis zur zusätzlichen
+ * Dokumenthöhe: Ist das Fenster kleiner als die Seite, rollt
+ * danach der ganze Rahmen weiter, damit auch die Fußzeile
+ * erreichbar bleibt. Auf anderen Seiten gibt es keinen Versatz.
+ */
+static void
+UpdateFontFrameOffset(void)
+{
+    if (curPage != PG_SCHRIFTEN || viewOriginY <= 0) {
+        fontFrameOffY = 0;
+    } else if (viewOriginY > (sdword) fontExtraPx) {
+        fontFrameOffY = (sdword) fontExtraPx;
+    } else {
+        fontFrameOffY = viewOriginY;
+    }
+}
+
+/*
+ * SetFontScrollPos: Listenzeile pos zur obersten machen, indem
+ * der Ursprung der GenView gesetzt wird; der echte Rollbalken
+ * wandert dadurch mit. Die Zeilenposition wird an beiden Enden
+ * geklemmt. Neu gezeichnet wird über die Ursprungsmeldung der
+ * Ansicht (MSG_META_CONTENT_VIEW_ORIGIN_CHANGED).
+ */
+static void
+SetFontScrollPos(word pos)
+{
+    word maxPos = FontScrollMax(numFonts + numTtfMissing);
+    sdword y;
+
+    if (pos > maxPos) pos = maxPos;
+    scrollPos[PG_SCHRIFTEN] = pos;
+    y = (sdword) (((dword) pos * FONT_ROW_H * gScale) >> 16);
+    if (y != viewOriginY) {
+        fontOriginGuard++;
+    }
+    @send GTView::MSG_GEN_VIEW_SET_ORIGIN(y, viewOriginX);
+}
+
+#pragma code_seg("PageCode")
+
+/* Transformationen stehen weiter unten bei ComputeLayout */
+static void ApplyPageTransform(GStateHandle gs);
+static void ApplyListTransform(GStateHandle gs);
+
 /*
  * DrawFontsPage: Schriftenseite mit Kopfzeile (Anzahl, TrueType-
  * Treiber), Spaltenköpfen und rollbarer Liste: Name, Datei, ID,
  * Art/Größen und Muster in der Schrift selbst. Nicht geladene
  * TTF-Dateien stehen rot am Ende. Lädt die Liste bei Bedarf und
  * sperrt fontBlock nur während des Zeichnens.
+ *
+ * Kopfzeile und Spaltenköpfe stehen fest (Seiten-Transformation
+ * mit Rahmenversatz), die Zeilen stehen an ihrer festen Stelle
+ * im höheren Dokument (Listen-Transformation ohne Versatz) und
+ * werden auf das feste Listenrechteck beschnitten. So rollt nur
+ * die Liste unter dem Kopf hindurch, gesteuert vom echten
+ * Rollbalken der GenView. Gezeichnet werden nur die Zeilen um
+ * das sichtbare Fenster herum.
  */
 static void
 DrawFontsPage(GStateHandle gs)
@@ -3604,12 +3736,15 @@ DrawFontsPage(GStateHandle gs)
     FontEnumStruct *fe;
     FontExtra      *fx;
     TtfMissing     *tm;
-    word  i, pos, vr = FONT_VIS_ROWS, total;
-    sword y;
+    word  i, first, last, total;
+    sword y, clipTop, clipBottom, musterTop, musterBottom;
     char  b[72];
 
     LoadFonts();
     total = numFonts + numTtfMissing;
+    /* Kopf steht fest: Seiten-Transformation mit Rahmenversatz */
+    GrSaveState(gs);
+    ApplyPageTransform(gs);
     sprintf(b, STR(@StrInstallierteSchriften), numFonts);
     GrSetTextColor(gs, CF_INDEX, C_BLUE, 0, 0);
     SetFont(gs, FONT_SCREEN, 12, TRUE);
@@ -3629,33 +3764,50 @@ DrawFontsPage(GStateHandle gs)
     GrDrawText(gs, 428, ROW_Y + 19, STR(@StrSpMuster), 0);
     GrSetLineColor(gs, CF_INDEX, C_DARK_GRAY, 0, 0);
     GrSetLineWidth(gs, MakeWWFixed(2));
-    GrDrawHLine(gs, 18, ROW_Y + 33, PAGE_W - 30);
+    GrDrawHLine(gs, 18, ROW_Y + 33, PAGE_W - 18);
     GrSetLineWidth(gs, MakeWWFixed(1));
     if (!total || !fontBlock) {
         SetFont(gs, FONT_SCREEN, 10, FALSE);
         GrSetTextColor(gs, CF_INDEX, C_DARK_GRAY, 0, 0);
         GrDrawText(gs, 24, FONT_LIST_Y, STR(@StrKeineSchriften), 0);
+        GrRestoreState(gs);
         return;
     }
-    /*
-     * Rollposition ans Listenende klemmen wie bei den Berichtsseiten.
-     */
-    pos = scrollPos[PG_SCHRIFTEN];
-    if (pos + vr > total) pos = (total > vr) ? total - vr : 0;
-    scrollPos[PG_SCHRIFTEN] = pos;
+    GrRestoreState(gs);
 
+    /*
+     * Zeilen im Dokument, beschnitten auf das Listenrechteck.
+     * Dessen Lage in Dokumentkoordinaten folgt dem Rahmenversatz
+     * (in Seitenkoordinaten umgerechnet); Zeile i steht immer bei
+     * FONT_LIST_Y + i * FONT_ROW_H, der Ansichtsursprung bestimmt,
+     * welche Zeilen im Rechteck zu sehen sind.
+     */
+    GrSaveState(gs);
+    ApplyListTransform(gs);
+    clipTop    = (sword) (FONT_LIST_Y - 2 +
+                          ((fontFrameOffY << 16) / (sdword) gScale));
+    /* Unterkante nach genau FONT_VIS_ROWS Zeilen, damit nicht
+     * eine weitere Zeile halb unter dem Listenrechteck hervorlugt */
+    clipBottom = (sword) (FONT_LIST_Y + FONT_VIS_ROWS * FONT_ROW_H - 1 +
+                          ((fontFrameOffY << 16) / (sdword) gScale));
+    GrSetClipRect(gs, PCT_REPLACE, 9, clipTop, PAGE_W - 9, clipBottom);
+    first = (scrollPos[PG_SCHRIFTEN] > 0) ?
+            scrollPos[PG_SCHRIFTEN] - 1 : 0;
+    last  = scrollPos[PG_SCHRIFTEN] + FONT_VIS_ROWS + 2;
+    if (last > total) last = total;
     fe = (FontEnumStruct *) MemLock(fontBlock);
     tm = TTF_MISSING(fe);
-    y = FONT_LIST_Y;
-    for (i = pos; i < total && i < pos + vr; i++) {
+    y = (sword) (FONT_LIST_Y + first * FONT_ROW_H);
+    for (i = first; i < last; i++) {
     /*
-     * Jede zweite sichtbare Zeile bekommt einen hellen Streifen
+     * Jede zweite Zeile bekommt einen hellen Streifen
      * (25-Prozent-Maske), danach Maske wieder auf voll stellen.
+     * Die Streifen hängen an der Zeile und rollen mit ihr.
      */
-        if ((i - pos) & 1) {
+        if (i & 1) {
             GrSetAreaColor(gs, CF_INDEX, C_LIGHT_GRAY, 0, 0);
             GrSetAreaMaskSys(gs, SDM_25);
-            GrFillRect(gs, 14, y - 2, PAGE_W - 30, y + FONT_ROW_H - 3);
+            GrFillRect(gs, 14, y - 2, PAGE_W - 14, y + FONT_ROW_H - 3);
             GrSetAreaMaskSys(gs, SDM_100);
         }
         if (i >= numFonts) {
@@ -3701,9 +3853,15 @@ DrawFontsPage(GStateHandle gs)
      * nächstliegende vorhandene Größe in Bildpunkten wählen; Umriss-
      * schriften einfach in 14 Punkt. Zustand danach wiederherstellen.
      */
-        /* Muster in der Schrift selbst */
+        /* Muster in der Schrift selbst; Ausschnitt zusätzlich auf
+         * das Listenrechteck begrenzen, damit eine halb sichtbare
+         * Zeile nicht in Kopf- oder Fußzeile hineinzeichnet */
+        musterTop    = (y - 2 > clipTop) ? y - 2 : clipTop;
+        musterBottom = (y + FONT_ROW_H - 3 < clipBottom) ?
+                       y + FONT_ROW_H - 3 : clipBottom;
         GrSaveState(gs);
-        GrSetClipRect(gs, PCT_REPLACE, 424, y - 2, PAGE_W - 34, y + FONT_ROW_H - 3);
+        GrSetClipRect(gs, PCT_REPLACE, 424, musterTop,
+                      PAGE_W - 14, musterBottom);
         GrSetTextColor(gs, CF_INDEX, C_BLUE, 0, 0);
         if (!fx->FX_outline && fx->FX_numSizes) {
             /* Bitmapschrift: nur vorhandene Groessen, daher die Skalierung
@@ -3725,7 +3883,7 @@ DrawFontsPage(GStateHandle gs)
         y += FONT_ROW_H;
     }
     MemUnlock(fontBlock);
-    DrawScrollArrows(gs, total);
+    GrRestoreState(gs);
 }
 
 /***********************************************************************
@@ -4047,6 +4205,13 @@ UpdateWindowSizes(WindowHandle win)
  * TRUE, wenn sich die Dokumentgröße geändert hat (dann muss die
  * Geometrie neu berechnet werden). Verändert gScale, gOffX/Y,
  * docW/docH, viewW/viewH und screenFont.
+ *
+ * Auf der Schriftenseite wird das Dokument um die nicht
+ * sichtbaren Listenzeilen höher als die Ansicht. Erst dadurch
+ * erscheint der echte senkrechte Rollbalken der GenView, und
+ * sein Schieber zeigt genau den sichtbaren Anteil der Liste.
+ * Auf allen anderen Seiten ist das Dokument wie bisher
+ * mindestens so groß wie die Ansicht.
  */
 static Boolean
 ComputeLayout(word vw, word vh)
@@ -4071,9 +4236,19 @@ ComputeLayout(word vw, word vh)
     ph = (word) ((PAGE_H * gScale) >> 16);
     docW = (vw > pw) ? vw : pw;
     docH = (vh > ph) ? vh : ph;
+    fontExtraPx = 0;
+    if (curPage == PG_SCHRIFTEN) {
+        word extra;
+        LoadFonts();
+        extra = FontScrollMax(numFonts + numTtfMissing);
+        fontExtraPx = (word) (((dword) extra * FONT_ROW_H * gScale +
+                               32768L) >> 16);
+        docH += fontExtraPx;
+    }
     gOffX = (sword) ((docW - pw) / 2);
     gOffY = 0;
     screenFont = (gScale <= ESQUIRE_MAX_SCALE) ? FID_ESQUIRE : FID_DTC_URW_SANS;
+    UpdateFontFrameOffset();
     return (docW != ow || docH != oh);
 }
 
@@ -4081,21 +4256,42 @@ ComputeLayout(word vw, word vh)
 /*
  * ToPage: rechnet Mauskoordinaten aus dem Dokument zurück in
  * Seitenkoordinaten: Verschiebung abziehen, durch gScale teilen
- * (wieder WWFixed, daher schieben und teilen). Verändert x und y.
+ * (wieder WWFixed, daher schieben und teilen). Auf der
+ * Schriftenseite steht der Rahmen um fontFrameOffY verschoben
+ * im Dokument, darum wird dieser Versatz bei y mit abgezogen –
+ * ein Klick auf einen Reiter trifft ihn so an der Stelle, an
+ * der er im Fenster zu sehen ist. Verändert x und y.
  */
 static void
 ToPage(sword *x, sword *y)
 {
     *x = (sword) ((((sdword) *x - gOffX) << 16) / (sdword) gScale);
-    *y = (sword) ((((sdword) *y - gOffY) << 16) / (sdword) gScale);
+    *y = (sword) ((((sdword) *y - gOffY - fontFrameOffY) << 16) /
+                  (sdword) gScale);
 }
 
 /*
  * ApplyPageTransform: stellt Verschiebung und Skalierung im GState
  * ein, sodass alle Zeichenbefehle in 640 x 460 denken dürfen.
+ * Auf der Schriftenseite kommt der Rahmenversatz dazu, damit
+ * Rahmen, Reiter, Kopf- und Fußzeile im Fenster feststehen,
+ * während die Liste darunter rollt.
  */
 static void
 ApplyPageTransform(GStateHandle gs)
+{
+    GrApplyTranslation(gs, MakeWWFixed(gOffX),
+                       MakeWWFixed((sword) (gOffY + fontFrameOffY)));
+    GrApplyScale(gs, gScale, gScale);
+}
+
+/*
+ * ApplyListTransform: wie ApplyPageTransform, aber ohne
+ * Rahmenversatz – die Listenzeilen der Schriftenseite stehen
+ * an ihrer festen Stelle im höheren Dokument.
+ */
+static void
+ApplyListTransform(GStateHandle gs)
 {
     GrApplyTranslation(gs, MakeWWFixed(gOffX), MakeWWFixed(gOffY));
     GrApplyScale(gs, gScale, gScale);
@@ -4105,6 +4301,9 @@ ApplyPageTransform(GStateHandle gs)
  * DrawAll: Rahmen plus Inhalt der aktuellen Seite zeichnen.
  * Berichtsseiten bauen vorher den Bericht neu; Leistung, Grafik,
  * Eingabe, Schriften und Klang haben eigene Zeichenfunktionen.
+ * Der GState kommt ohne Seitentransformation herein; Rahmen und
+ * Seiteninhalt werden mit ihr gezeichnet. Nur die Schriften-
+ * liste zeichnet selbst (feststehender Kopf, Zeilen im Dokument).
  */
 static void
 DrawAll(GStateHandle gs)
@@ -4112,14 +4311,20 @@ DrawAll(GStateHandle gs)
     if (curPage < NUM_REPORT) {
         BuildReport();
     }
+    GrSaveState(gs);
+    ApplyPageTransform(gs);
     DrawFrame(gs);
     switch (curPage) {
         case PG_LEISTUNG: DrawLeistungPage(gs);                 break;
         case PG_GRAFIK:   DrawGrafikPage(gs);                   break;
         case PG_EINGABE:  DrawEingabePage(gs);                  break;
-        case PG_SCHRIFTEN: DrawFontsPage(gs);                   break;
         case PG_KLANG:    DrawKlangPage(gs);                    break;
+        case PG_SCHRIFTEN: break;   /* unten, eigene Transformationen */
         default:          DrawReportPage(gs, curPage, VIS_ROWS); break;
+    }
+    GrRestoreState(gs);
+    if (curPage == PG_SCHRIFTEN) {
+        DrawFontsPage(gs);
     }
 }
 
@@ -4639,13 +4844,39 @@ PrintReport(GStateHandle gs, word totalPages, optr pc)
  * berechnen, verzögert über die Anwendungswarteschlange), und die
  * Seite auf jeden Fall neu zeichnen lassen. @send, weil das
  * Neuzeichnen nicht sofort geschehen muss.
+ *
+ * Auf der Schriftenseite bekommen Ansicht und echter Rollbalken
+ * danach die neue Dokumentgröße, den Rollschritt einer
+ * Schriftzeile und den Ursprung zur gemerkten Zeilenposition –
+ * so bleibt die Liste bei Größenänderung an ihrer Stelle, auch
+ * wenn der Balken die Ansicht schmaler macht und die Skalierung
+ * sich dadurch ändert.
  */
 static void
 ViewResized(word w, word h)
 {
+    /*
+     * Nur bei wirklich geänderter Größe den Ursprung neu setzen:
+     * Eine Meldung mit gleicher Größe darf eine gerade am
+     * Rollbalken eingestellte Position nicht zurücksetzen.
+     */
+    Boolean sizeChanged = (w != viewW || h != viewH);
+    word oldViewH = viewH;
+    word oldDocH = docH;
+
     if (ComputeLayout(w, h)) {
         @send GTPage::MSG_VIS_MARK_INVALID(VOF_GEOMETRY_INVALID,
                                           VUM_DELAYED_VIA_APP_QUEUE);
+    }
+    if (curPage == PG_SCHRIFTEN && sizeChanged) {
+        @send GTView::MSG_GEN_VIEW_SET_DOC_BOUNDS(docH, docW, 0, 0);
+        @send GTView::MSG_GEN_VIEW_SET_INCREMENT(FontRowPixels(), 20);
+        if (h > oldViewH && viewOriginY + h == oldDocH) {
+            /* Ansicht hat den Ursprung ans Dokumentende angepasst */
+            SetFontScrollPos(fontPrevPos);
+        } else {
+            SetFontScrollPos(scrollPos[PG_SCHRIFTEN]);
+        }
     }
     @send GTPage::MSG_VIS_INVALIDATE();
 }
@@ -4668,6 +4899,42 @@ ViewResized(word w, word h)
 {
     @callsuper();
     ViewResized(viewWidth, viewHeight);
+}
+
+/*
+ * Ursprung der Ansicht hat sich geändert – der echte Rollbalken
+ * wurde bedient oder der Ursprung wurde gesetzt. Ursprung
+ * merken, auf der Schriftenseite die Zeilenposition daraus
+ * ableiten (gerundet, geklemmt) und die ganze Seite neu
+ * zeichnen lassen: Der feststehende Rahmen darf beim Rollen
+ * nicht mit dem Bildinhalt verschoben werden (die Ansicht
+ * kopiert sonst den sichtbaren Ausschnitt und zeichnet nur den
+ * neu sichtbaren Streifen – der Rahmen würde verschmieren).
+ */
+@method GTContentClass, MSG_META_CONTENT_VIEW_ORIGIN_CHANGED
+{
+    @callsuper();
+    viewOriginX = xOrigin;
+    viewOriginY = yOrigin;
+    UpdateFontFrameOffset();
+    if (curPage == PG_SCHRIFTEN) {
+        fontPrevPos = scrollPos[PG_SCHRIFTEN];
+        if (fontOriginGuard > 0) {
+            /* selbst gesetzt: Zeilenposition steht schon fest */
+            fontOriginGuard--;
+        } else {
+            word rowPx = FontRowPixels();
+            word pos = 0;
+            if (rowPx && yOrigin > 0) {
+                pos = (word) ((yOrigin + rowPx / 2) / rowPx);
+            }
+            if (pos > FontScrollMax(numFonts + numTtfMissing)) {
+                pos = FontScrollMax(numFonts + numTtfMissing);
+            }
+            scrollPos[PG_SCHRIFTEN] = pos;
+        }
+        @send GTPage::MSG_VIS_INVALIDATE();
+    }
 }
 
 /*
@@ -4731,7 +4998,6 @@ BeginDirect(optr obj)
     GrSaveState(gstate);
     GrSetAreaColor(gstate, CF_INDEX, C_LIGHT_GRAY, 0, 0);
     GrFillRect(gstate, 0, 0, (sword) docW, (sword) docH);
-    ApplyPageTransform(gstate);
     DrawAll(gstate);
     GrRestoreState(gstate);
 }
@@ -4741,15 +5007,39 @@ BeginDirect(optr obj)
  * Nachricht erneut auszulösen), curPage setzen, Statusmeldung
  * löschen und ganze Seite neu zeichnen. @call, damit das Neu-
  * zeichnen sofort geschieht.
+ *
+ * Zur Schriftenseite hin wird das Dokument höher (echter
+ * Rollbalken) und der Ursprung auf die gemerkte Zeilenposition
+ * gesetzt; weg von ihr wird das Dokument wieder normal hoch und
+ * der Ursprung zurück auf den Anfang. Die neue Dokumentgröße
+ * geht vor dem Ursprung an die Ansicht, damit sie ihn nicht an
+ * der alten Größe klemmt.
  */
 @method GTPageClass, MSG_GT_PAGE_SET_PAGE
 {
+    word oldPage = curPage;
+
     if (page < NUM_TABS) {
         lastTab = page;
         @send GTPageList::MSG_GEN_ITEM_GROUP_SET_SINGLE_SELECTION(page, FALSE);
     }
     curPage = page;
     statusMsg = NULL;
+    if (page == PG_SCHRIFTEN) {
+        LoadFonts();
+    }
+    if (viewW && viewH && ComputeLayout(viewW, viewH)) {
+        @send self::MSG_VIS_MARK_INVALID(VOF_GEOMETRY_INVALID,
+                                         VUM_DELAYED_VIA_APP_QUEUE);
+    }
+    @send GTView::MSG_GEN_VIEW_SET_DOC_BOUNDS(docH, docW, 0, 0);
+    if (page == PG_SCHRIFTEN) {
+        @send GTView::MSG_GEN_VIEW_SET_INCREMENT(FontRowPixels(), 20);
+        SetFontScrollPos(scrollPos[PG_SCHRIFTEN]);
+    } else if (oldPage == PG_SCHRIFTEN) {
+        @send GTView::MSG_GEN_VIEW_SET_ORIGIN(0, viewOriginX);
+    }
+    UpdateFontFrameOffset();
     @call self::MSG_VIS_REDRAW_ENTIRE_OBJECT();
 }
 
@@ -4907,27 +5197,41 @@ static const char * const helpContexts[10] = {
         @call self::MSG_GT_PAGE_SET_PAGE(curPage < NUM_TABS ?
                                          (curPage + NUM_TABS - 1) % NUM_TABS :
                                          PG_UEBERSICHT);
-    } else if ((ctrl && lo == VC_UP) || (!ctrl && lo == '-')) {
-        if (scrollPos[curPage] > 0) {
-            scrollPos[curPage]--;
-            @call self::MSG_VIS_REDRAW_ENTIRE_OBJECT();
-        }
-    } else if ((ctrl && lo == VC_DOWN) || (!ctrl && lo == '+')) {
-        if (scrollPos[curPage] + VisRows(curPage) < n) {
-            scrollPos[curPage]++;
-            @call self::MSG_VIS_REDRAW_ENTIRE_OBJECT();
-        }
-    } else if (ctrl && lo == VC_PREVIOUS) {
-        scrollPos[curPage] = scrollPos[curPage] > VisRows(curPage) ?
-                             scrollPos[curPage] - VisRows(curPage) : 0;
-        @call self::MSG_VIS_REDRAW_ENTIRE_OBJECT();
-    } else if (ctrl && lo == VC_NEXT) {
-        if (scrollPos[curPage] + 2 * VisRows(curPage) <= n) {
-            scrollPos[curPage] += VisRows(curPage);
+    } else if ((ctrl && lo == VC_UP) || (!ctrl && lo == '-') ||
+               (ctrl && lo == VC_DOWN) || (!ctrl && lo == '+') ||
+               (ctrl && lo == VC_PREVIOUS) || (ctrl && lo == VC_NEXT) ||
+               (ctrl && lo == VC_HOME) || (ctrl && lo == VC_END)) {
+        /*
+         * Rollen: Pfeile und +/- eine Zeile, Bild auf/ab eine
+         * Seite, Pos1/Ende an Anfang und Ende. Auf der
+         * Schriftenseite wird der Ursprung der Ansicht gesetzt,
+         * damit der echte Rollbalken mitwandert; die übrigen
+         * Seiten rollen wie bisher intern und zeichnen neu.
+         */
+        word pos = scrollPos[curPage];
+        word maxPos = (n > VisRows(curPage)) ?
+                      n - VisRows(curPage) : 0;
+        if ((ctrl && lo == VC_UP) || (!ctrl && lo == '-')) {
+            if (pos > 0) pos--;
+        } else if ((ctrl && lo == VC_DOWN) || (!ctrl && lo == '+')) {
+            if (pos < maxPos) pos++;
+        } else if (ctrl && lo == VC_PREVIOUS) {
+            pos = (pos > VisRows(curPage)) ?
+                  pos - VisRows(curPage) : 0;
+        } else if (ctrl && lo == VC_NEXT) {
+            pos += VisRows(curPage);
+            if (pos > maxPos) pos = maxPos;
+        } else if (ctrl && lo == VC_HOME) {
+            pos = 0;
         } else {
-            scrollPos[curPage] = n > VisRows(curPage) ? n - VisRows(curPage) : 0;
+            pos = maxPos;
         }
-        @call self::MSG_VIS_REDRAW_ENTIRE_OBJECT();
+        if (curPage == PG_SCHRIFTEN) {
+            SetFontScrollPos(pos);
+        } else if (pos != scrollPos[curPage]) {
+            scrollPos[curPage] = pos;
+            @call self::MSG_VIS_REDRAW_ENTIRE_OBJECT();
+        }
     } else if (!ctrl && (lo == 'm' || lo == 'M')) {
         @send self::MSG_GT_PAGE_MEASURE();
     } else if (!ctrl && (lo == 's' || lo == 'S')) {
@@ -4961,8 +5265,10 @@ InRect(sword x, sword y, sword l, sword t, sword r, sword b)
  * Linke Maustaste gedrückt: Koordinate in Seitenkoordinaten
  * umrechnen, Nachricht als verarbeitet markieren und der Ansicht
  * den Fokus geben, damit Tasten danach hier ankommen. Dann der
- * Reihe nach Reiter, Rollpfeile, Messen-Knopf, Klangknöpfe und
- * zuletzt die Eingabeseite mit Malfläche prüfen.
+ * Reihe nach Reiter, Rollpfeile der übrigen Seiten,
+ * Messen-Knopf, Klangknöpfe und zuletzt die Eingabeseite mit
+ * Malfläche prüfen. Der Rollbalken der Schriftenseite gehört
+ * der Ansicht und wird von der Oberfläche bedient, nicht hier.
  */
 @method GTPageClass, MSG_META_START_SELECT
 {
@@ -4979,13 +5285,15 @@ InRect(sword x, sword y, sword l, sword t, sword r, sword b)
         return;
     }
     /*
-     * Klick auf die Pfeile rollt um vier Zeilen; die Trefferfläche ist
-     * etwas größer als das gezeichnete Dreieck. Nach unten darf die
-     * Position zu weit laufen, DrawReportPage klemmt sie beim Zeichnen.
+     * Klick auf die Pfeile der übrigen Seiten rollt um vier Zeilen;
+     * die Trefferfläche ist etwas größer als das gezeichnete
+     * Dreieck. Nach unten darf die Position zu weit laufen,
+     * DrawReportPage klemmt sie beim Zeichnen.
      */
-    /* Rollpfeile */
+    /* Rollpfeile (nicht auf der Schriftenseite: echter Balken) */
     n = PageLines(curPage);
-    if (n > VisRows(curPage) && x >= 608 && x <= 628) {
+    if (curPage != PG_SCHRIFTEN &&
+        n > VisRows(curPage) && x >= 608 && x <= 628) {
         if (y >= ROW_Y && y <= ROW_Y + 14 && scrollPos[curPage] > 0) {
             scrollPos[curPage] = scrollPos[curPage] > 4 ? scrollPos[curPage] - 4 : 0;
             @call self::MSG_VIS_REDRAW_ENTIRE_OBJECT();
@@ -5078,7 +5386,12 @@ InRect(sword x, sword y, sword l, sword t, sword r, sword b)
     } else {
         return;
     }
-    @call self::MSG_VIS_REDRAW_ENTIRE_OBJECT();
+    /* Schriftenseite: Ursprung setzen, echter Balken wandert mit */
+    if (curPage == PG_SCHRIFTEN) {
+        SetFontScrollPos(scrollPos[PG_SCHRIFTEN]);
+    } else {
+        @call self::MSG_VIS_REDRAW_ENTIRE_OBJECT();
+    }
 }
 
 /*
@@ -5095,7 +5408,8 @@ InRect(sword x, sword y, sword l, sword t, sword r, sword b)
 }
 
 /*
- * Mausbewegung: nur auf der Eingabeseite von Belang. Position und
+ * Mausbewegung: nur auf der Eingabeseite von Belang.
+ * Position und
  * Tastenflags merken, beim Malen Linie vom letzten Punkt zum
  * neuen ziehen (auf die Malfläche geklemmt, mit Ausschnitt) und
  * den Punkt merken; Mauswerte neu zeichnen. Ist die Taste nicht
