@@ -1,4 +1,4 @@
-FreeGEOS Test 1.1 - Systeminformation und SDK-Vorfuehrung
+FreeGEOS Test 1.3 - Systeminformation und SDK-Vorfuehrung
 =========================================================
 FreeGEOS-Ausgabe von "GeoWorks 1.x Test" (GWTEST.GEO)
 fuer FreeGEOS / PC/GEOS 2.x und neuer, geschrieben in GOC/C
@@ -59,7 +59,10 @@ SEITEN (Reiter, Tasten 1-9 und 0, Menue "Seite")
                  ss und Euro-Zeichen in der Schrift selbst; TrueType-
                  Schriften aus FONT\TTF (Datei zugeordnet ueber den
                  Familiennamen in der TTF-Namenstabelle), nicht geladene
-                 TTF-Dateien am Ende der Liste
+                 TTF-Dateien am Ende der Liste; gerollt wird mit
+                 dem echten Rollbalken der Oberflaeche am
+                 Fensterrand (Pfeile, Laufbahn, Schieber ziehen),
+                 Reiter, Kopf- und Fusszeile stehen dabei fest
   0 Klang        Sound-Bibliothek: Ton A, Tonleiter, "Alle meine Entchen",
                  Akkord mit 3 Stimmen; Instrument Klavier/Orgel/Floete/
                  Xylophon; Treiber aus GEOS.INI [sound], BLASTER
@@ -70,7 +73,8 @@ MENUE DATEI
   Drucken...                 -> FreeGEOS-Druckdialog, ganzer Bericht (A4)
   Neu messen
   Info ueber FreeGEOS Test   -> Info-Fenster wie in GeoMoorhuhn lite:
-                                Name, Version, JME-Logo, Copyright, OK
+                                Name, Version, JME-Logo, Copyright, OK;
+                                schliesst mit OK, Eingabetaste oder Esc
   dazu Menue Seite (1-8); die Hilfe oeffnet das ? in der Titelleiste
 
 FENSTER
@@ -102,8 +106,9 @@ UEBERSETZEN (ResEdit)
 
 TASTEN
   1-9, 0 Seite  N/Leertaste/P blaettern  Pfeile, +/-, Bild auf/ab,
-  Mausrad rollen
-  M messen  S speichern  K kopieren  H/?/F1 Hilfe  I Info  Esc Uebersicht
+  Pos1/Ende, Mausrad rollen
+  M messen  S speichern  K kopieren  H/?/F1 Hilfe  I Info
+  Esc Uebersicht (im Info-Fenster: Fenster schliessen)
   (Auf der Seite Eingabe wird jede Taste angezeigt.)
 
 UNTERSCHIEDE ZUR GEOWORKS-1-FASSUNG
@@ -131,3 +136,8 @@ VERSIONEN
   1.1  Seiten Schriften und Klang, Mausrad, Gleitkomma-Messung,
        Systemformate, Info-Fenster mit JME-Logo, Rollbalken,
        Hilfedatei "FGTest Hilfe"
+  1.2  Info-Fenster schliesst auch mit Esc; Schriftenliste mit
+       gezeichnetem Rollbalken (nicht veroeffentlicht)
+  1.3  Schriftenliste mit dem echten Rollbalken der Oberflaeche
+       (GenView, passt sich CUA und ISUI an) statt des
+       gezeichneten Balkens aus 1.2

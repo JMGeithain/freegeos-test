@@ -18,14 +18,14 @@ Es ist die FreeGEOS-Ausgabe von *GeoWorks 1.x Test* (GWTEST.GEO) für GeoWorks E
 | 6 | Leistung | Schleifen/s, Geschwindigkeitsindex, Gleitkomma, Grafik, Speicher, Datei – mit Animation |
 | 7 | Grafik | 16 Farben, RGB-Verläufe, Formen, Muster, Schriften, gedrehter Text, Bitmaps 1/4/24 Bit |
 | 8 | Eingabe | Tastencodes, Maus, Mausrad, Malfläche (eigene Vis-Klasse mit Mausgriff) |
-| 9 | Schriften | alle Schriften mit Datei, ID, Art (Bitmap/Nimbus/TrueType) und Muster |
+| 9 | Schriften | alle Schriften mit Datei, ID, Art (Bitmap/Nimbus/TrueType) und Muster, mit dem echten Rollbalken der Oberfläche |
 | 0 | Klang | Ton, Tonleiter, Melodie, Akkord über die Sound-Bibliothek |
 
-Weitere Tasten: N/P blättern, Pfeile, +/-, Mausrad rollen, M messen, S speichern, K kopieren, H/?/F1 Hilfe, I Info, Esc Übersicht.
+Weitere Tasten: N/P blättern, Pfeile, +/-, Bild auf/ab, Pos1/Ende, Mausrad rollen, M messen, S speichern, K kopieren, H/?/F1 Hilfe, I Info (Esc schließt das Info-Fenster), Esc Übersicht.
 
 ## Vorgeführte SDK-Teile
 
-- eigene Vis-Klasse mit Mausgriff in einer GenView, skaliert auf die Fenstergröße, mit Rollbalken
+- eigene Vis-Klasse mit Mausgriff in einer GenView, skaliert auf die Fenstergröße; auf der Schriftenseite ist das Dokument höher als die Ansicht, damit der echte Rollbalken der GenView die Liste rollt (in jeder UI in deren eigenem Stil), während Reiter, Kopf- und Fußzeile feststehen
 - GenPrimary mit Menüs, Info-Dialog mit Logo, Programmsymbole aus einem PCX
 - PrintControl (mehrseitiger Bericht), Zwischenablage, Datei-Ein-/Ausgabe
 - GEOS.INI, Laendereinstellungen (`LocalFormatDateTime`, `LocalGetNumericFormat`)
