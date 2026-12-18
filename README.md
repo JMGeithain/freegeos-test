@@ -26,6 +26,7 @@ Weitere Tasten: N/P blättern, Pfeile, +/-, Bild auf/ab, Pos1/Ende, Mausrad roll
 ## Vorgeführte SDK-Teile
 
 - eigene Vis-Klasse mit Mausgriff in einer GenView, skaliert auf die Fenstergröße; auf der Schriftenseite ist das Dokument höher als die Ansicht, damit der echte Rollbalken der GenView die Liste rollt (in jeder UI in deren eigenem Stil), während Reiter, Kopf- und Fußzeile feststehen
+- Bildschirmschrift nur noch PC/GEOS-Systemschriften (Berkeley für Texte und Werte, Esquire für Reiter, Beschriftungen und Fußzeile, University für Titel und Überschriften, Bison für die Tastenliste), in echten Bitmap-Größen gezeichnet, damit sie bei jeder Fenstergröße scharf bleibt; URW nur noch im Druck und als Beispiel auf der Grafikseite
 - GenPrimary mit Menüs, Info-Dialog mit Logo, Programmsymbole aus einem PCX
 - PrintControl (mehrseitiger Bericht), Zwischenablage, Datei-Ein-/Ausgabe
 - GEOS.INI, Laendereinstellungen (`LocalFormatDateTime`, `LocalGetNumericFormat`)

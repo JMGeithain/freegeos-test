@@ -1,4 +1,4 @@
-FreeGEOS Test 1.3 - Systeminformation und SDK-Vorfuehrung
+FreeGEOS Test 1.4 - Systeminformation und SDK-Vorfuehrung
 =========================================================
 FreeGEOS-Ausgabe von "GeoWorks 1.x Test" (GWTEST.GEO)
 fuer FreeGEOS / PC/GEOS 2.x und neuer, geschrieben in GOC/C
@@ -83,8 +83,14 @@ FENSTER
   mit. Bei jeder Groessenaenderung wird neu gezeichnet.
   Kleiner als 640 x 460 wird die Seite nicht (sonst ueberlappt die Schrift);
   ist das Fenster kleiner, erscheinen Rollbalken.
-  Bildschirmschrift: Esquire (ID 555) bis zur 1,4-fachen Vergroesserung,
-  darueber automatisch URW Sans (Esquire gibt es nur bis 18 Punkt).
+  Bildschirmschrift: nur PC/GEOS-Systemschriften - Berkeley fuer
+  Texte und Werte, Esquire fuer Reiter, Beschriftungen, Knoepfe
+  und Fusszeile, University fuer Titel und Ueberschriften, Bison
+  fuer die Tastenliste. Gezeichnet wird in echten Bitmap-
+  Groessen, damit die Schrift bei jeder Fenstergroesse scharf
+  bleibt und nicht gequetscht wirkt. URW gibt es nur noch im
+  Druck und als Beispiel auf der Grafikseite. Menues und Info-
+  Fenster folgen der Schrift des eingestellten UI-Stils.
 
 HILFE (echte FreeGEOS-Hilfe, in GeoWrite schreiben)
   Name der Hilfedatei:   FGTest Hilfe
@@ -141,3 +147,6 @@ VERSIONEN
   1.3  Schriftenliste mit dem echten Rollbalken der Oberflaeche
        (GenView, passt sich CUA und ISUI an) statt des
        gezeichneten Balkens aus 1.2
+  1.4  Bildschirmschrift nur noch Systemschriften (Berkeley,
+       Esquire, University, Bison) in echten Bitmap-Groessen
+       statt URW Sans bei grosser Fensterskalierung

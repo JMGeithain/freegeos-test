@@ -1,6 +1,6 @@
 ##############################################################################
 #
-#  PROJEKT:   FreeGEOS Test 1.3
+#  PROJEKT:   FreeGEOS Test 1.4
 #             FreeGEOS-Ausgabe von "GeoWorks 1.x Test" (GWTEST.GEO)
 #  DATEI:     gtsfree.gp  -  Geode-Parameter fuer den GLUE-Linker
 #
