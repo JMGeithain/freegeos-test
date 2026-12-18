@@ -1,6 +1,6 @@
 /***********************************************************************
  *
- *  PROJEKT:   FreeGEOS Test 1.3
+ *  PROJEKT:   FreeGEOS Test 1.4
  *             FreeGEOS-Ausgabe von "GeoWorks 1.x Test" (GWTEST.GEO)
  *  DATEI:     gtsfree.goc
  *  LIZENZ:    MIT
@@ -91,7 +91,7 @@
  * diesen Seitenkoordinaten gezeichnet und erst beim Zeichnen auf
  * die Fenstergröße skaliert (siehe ComputeLayout/DrawAll).
  */
-#define APP_VERSION     "1.3"
+#define APP_VERSION     "1.4"
 
 #define PAGE_W          640
 #define PAGE_H          460
@@ -123,16 +123,25 @@
 #define NUM_TABS        10
 #define NUM_REPORT      6       /* Seiten 0-5 bilden den Bericht */
 
-/* Schrift der Bildschirmdarstellung: Systemschrift Esquire (ESQUIRE.FNT,
- * Font-ID 555 = 0x022B; Bitmapgroessen 9, 10, 12, 14, 18 Punkt).
- * Der Druck verwendet weiter URW Sans (Umrissschrift). */
-#define FONT_SCREEN     screenFont
+/* Schriften der Bildschirmdarstellung (Version 1.4): nur noch
+ * PC/GEOS-Systemschriften, wie Johannes sie fuer seine Apps
+ * wuenscht, statt URW Sans im Fenster. Die URW-Schrift wirkte
+ * bei grosser Fensterskalierung gequetscht und ueberlappend.
+ *   Berkeley   - Berichtstexte und Werte (Fliesstext)
+ *   Esquire    - Reiter, Beschriftungen, Knoepfe, Fusszeile
+ *   University - Titel und Ueberschriften
+ *   Bison      - Tastenliste mit fester Zeichenbreite
+ * Menues und Info-Fenster sind echte Oberflaechen-Objekte und
+ * folgen bewusst der Schrift des eingestellten UI-Stils.
+ * Der Druck verwendet weiter URW Sans (Umrissschrift fuer
+ * Papier), die Grafikseite zeigt URW weiter als Beispiel. */
+#define FONT_TEXT       FID_BERKELEY
+#define FONT_LABEL      FID_ESQUIRE
+#define FONT_TITLE      FID_UNIVERSITY
+#define FONT_NUMBER     FID_BISON
 #define FONT_PRINT      FID_DTC_URW_SANS
-/* bis zu dieser Vergroesserung reicht Esquire (max. 18 Punkt), darueber
- * wird auf die Umrissschrift URW Sans umgeschaltet (Variante A) */
-#define ESQUIRE_MAX_SCALE 0x16666L      /* 1,4 */
-/* kleiner wird die Seite nicht (Esquire gibt es erst ab 9 Punkt);
- * ist das Fenster kleiner, erscheinen Rollbalken */
+/* kleiner wird die Seite nicht (Systemschriften gibt es erst
+ * ab 9 Punkt); ist das Fenster kleiner, erscheinen Rollbalken */
 #define MIN_SCALE       0x10000L        /* 1,0 = 640 x 460 */
 
 /*
@@ -519,14 +528,13 @@ static word         winW        = 0, winH    = 0;
 static WWFixedAsDWord gScale    = 0x10000L;
 /*
  * gOffX/gOffY verschieben die skalierte Seite im Dokument
- * (waagerecht zentriert, senkrecht oben). screenFont wechselt
- * zwischen Esquire und URW Sans, docW/docH ist die Dokumentgröße
+ * (waagerecht zentriert, senkrecht oben). docW/docH ist die
+ * Dokumentgröße
  * für die Rollbalken, viewW/viewH die sichtbare Ansichtsgröße,
  * displayType der Farbmodus des Bildschirms (für ColorModeText).
  */
 static sword        gOffX       = 0;
 static sword        gOffY       = 0;
-static FontID       screenFont  = FID_ESQUIRE;
 static word         docW        = PAGE_W;   /* Dokumentgroesse (gerollt) */
 static word         docH        = PAGE_H;
 static word         viewW       = 0, viewH = 0;
@@ -1109,7 +1117,7 @@ static const char *modelNames[8];
     GI_visMoniker = "FreeGEOS Test";
 }
 @object GenGlyphClass GTAboutLine2 = {
-    GI_visMoniker = "Version 1.3";
+    GI_visMoniker = "Version 1.4";
 }
 @object GenGlyphClass GTAboutLogoGlyph = {
     GI_visMoniker = list { @GTAboutLogo };
@@ -2655,13 +2663,101 @@ VisRows(word page)
  ***********************************************************************/
 
 /*
+ * Systemschrift-Zeichnen (Version 1.4):
+ *
+ * Die Seite ist fuer 640 x 460 entworfen und wird per
+ * Transformation auf die Fenstergroesse skaliert. Eine
+ * Bitmap-Systemschrift darf dabei nicht einfach mit-
+ * skaliert werden, sonst wird sie unscharf und gequetscht.
+ * Darum merkt SetFont bei einer Systemschrift nur Schrift
+ * und Wunschgroesse (in Seitenkoordinaten), und SysDrawText
+ * zeichnet den Text mit Gegenskalierung in einer Groesse,
+ * die es in der Schriftdatei wirklich gibt: Wunschgroesse
+ * mal Fensterskalierung, auf die naechste vorhandene
+ * Bitmap-Groesse gerundet (bei Gleichstand die kleinere,
+ * damit Reiter, Spalten und Fusszeile nicht ueberlaufen).
+ * So steht der Text in Bildpunkten scharf im Fenster und
+ * ist in Seitenkoordinaten ungefaehr so breit wie entworfen.
+ * Farbe und Stil (fett/kursiv/...) kommen weiter aus dem
+ * GState; eingefaerbt werden darf wie bisher.
+ *
+ * Vorhandene Groessen aus den .FNT-Dateien:
+ *   Berkeley/Esquire: 9, 10, 12, 14, 18
+ *   Bison:            9, 12, 14
+ *   University:       9, 10, 12, 14, 18, 24
+ */
+static FontID curSysFont = FID_BERKELEY;
+static word   curSysSize = 10;
+
+static Boolean
+IsSysFont(FontID f)
+{
+    return f == FID_BERKELEY || f == FID_ESQUIRE ||
+           f == FID_UNIVERSITY || f == FID_BISON;
+}
+
+static word
+SnapSysSize(FontID f, word want)
+{
+    static const byte sizes[4][6] = {
+        { 9, 10, 12, 14, 18, 18 },      /* Berkeley */
+        { 9, 10, 12, 14, 18, 18 },      /* Esquire */
+        { 9, 10, 12, 14, 18, 24 },      /* University */
+        { 9, 12, 14, 14, 14, 14 }       /* Bison */
+    };
+    word row = (f == FID_ESQUIRE) ? 1 :
+               (f == FID_UNIVERSITY) ? 2 :
+               (f == FID_BISON) ? 3 : 0;
+    word i, best = sizes[row][0];
+    sword bestDiff = 1000;
+    for (i = 0; i < 6; i++) {
+        sword diff = (sword) sizes[row][i] - (sword) want;
+        if (diff < 0) diff = (sword) -diff;
+        if (diff < bestDiff) {
+            bestDiff = diff;
+            best = sizes[row][i];
+        }
+    }
+    return best;
+}
+
+/*
+ * SysDrawText: Text in der mit SetFont gewaehlten System-
+ * schrift an Seitenposition x/y zeichnen. Zustand sichern,
+ * zur Position verschieben, Seitenskalierung mit ihrem
+ * Kehrwert aufheben und in echter Bitmap-Groesse zeichnen;
+ * danach steht der GState wieder wie vorher (Farbe, Stil,
+ * Ausschnitt und Drehung bleiben erhalten).
+ */
+static void
+SysDrawText(GStateHandle gs, sword x, sword y, const char *text)
+{
+    word want = (word) (((dword) curSysSize * gScale + 32768L) >> 16);
+    GrSaveState(gs);
+    GrApplyTranslation(gs, MakeWWFixed(x), MakeWWFixed(y));
+    GrApplyScale(gs, (WWFixedAsDWord) (0xFFFFFFFFL / gScale),
+                     (WWFixedAsDWord) (0xFFFFFFFFL / gScale));
+    GrSetFont(gs, curSysFont, MakeWWFixed(SnapSysSize(curSysFont, want)));
+    GrDrawText(gs, 0, 0, text, 0);
+    GrRestoreState(gs);
+}
+
+/*
  * SetFont: setzt Schrift f in Größe size (Punkt) im GState gs und
  * entweder fett oder löscht alle Stile (fett, kursiv, unter- und
  * durchgestrichen, Umriss), damit kein Stil von vorher übrig ist.
+ * Bei einer Systemschrift merkt sie sich Schrift und Groesse
+ * fuer SysDrawText; die gesetzte Schrift im GState dient dann
+ * nur noch als Rueckfall fuer direktes GrDrawText (Messung).
+ * Andere Schriften (Druck, Beispiele) laufen wie bisher.
  */
 static void
 SetFont(GStateHandle gs, FontID f, word size, Boolean bold)
 {
+    if (IsSysFont(f)) {
+        curSysFont = f;
+        curSysSize = size;
+    }
     GrSetFont(gs, f, MakeWWFixed(size));
     if (bold) GrSetTextStyle(gs, TS_BOLD, 0);
     else      GrSetTextStyle(gs, 0, TS_BOLD | TS_ITALIC | TS_UNDERLINE |
@@ -2685,10 +2781,10 @@ DrawFrame(GStateHandle gs)
     GrSetAreaColor(gs, CF_INDEX, C_BLUE, 0, 0);
     GrFillRect(gs, 0, 0, PAGE_W, TITLE_H);
     GrSetTextColor(gs, CF_INDEX, C_WHITE, 0, 0);
-    SetFont(gs, FONT_SCREEN, 18, TRUE);
-    GrDrawText(gs, 10, 4, STR(@StrFreeGEOSTest), 0);
-    SetFont(gs, FONT_SCREEN, 10, FALSE);
-    GrDrawText(gs, 300, 10, STR(@StrSysteminformationUndVorfuehr), 0);
+    SetFont(gs, FONT_TITLE, 18, TRUE);
+    SysDrawText(gs, 10, 4, STR(@StrFreeGEOSTest));
+    SetFont(gs, FONT_LABEL, 10, FALSE);
+    SysDrawText(gs, 300, 10, STR(@StrSysteminformationUndVorfuehr));
     GrDrawBitmap(gs, PAGE_W - 52, 0, (const Bitmap *) iconBitmap, NULL);
 
     /*
@@ -2706,8 +2802,8 @@ DrawFrame(GStateHandle gs)
         GrSetLineColor(gs, CF_INDEX, C_DARK_GRAY, 0, 0);
         GrDrawRect(gs, x, sel ? TAB_Y - 2 : TAB_Y, x + TAB_W - 2, BODY_TOP + 1);
         GrSetTextColor(gs, CF_INDEX, sel ? C_BLACK : C_WHITE, 0, 0);
-        SetFont(gs, FONT_SCREEN, 10, FALSE);
-        GrDrawText(gs, x + 6, TAB_Y + 4, tabNames[i], 0);
+        SetFont(gs, FONT_LABEL, 10, FALSE);
+        SysDrawText(gs, x + 6, TAB_Y + 4, tabNames[i]);
     }
 
     /* Inhaltsfeld */
@@ -2731,8 +2827,8 @@ DrawFrame(GStateHandle gs)
     GrFillRect(gs, 0, BODY_BOTTOM + 1, PAGE_W, PAGE_H);
     foot = statusMsg ? statusMsg : footTexts[curPage];
     GrSetTextColor(gs, CF_INDEX, statusMsg ? C_BLUE : C_BLACK, 0, 0);
-    SetFont(gs, FONT_SCREEN, 10, statusMsg != NULL);
-    GrDrawText(gs, 8, FOOT_Y, foot, 0);
+    SetFont(gs, FONT_LABEL, 10, statusMsg != NULL);
+    SysDrawText(gs, 8, FOOT_Y, foot);
 }
 
 /* Rollpfeile rechts im Inhaltsfeld */
@@ -2771,17 +2867,17 @@ DrawRow(GStateHandle gs, const ReportRow *r, sword y)
 {
     if (r->RR_kind == RK_HEAD) {
         GrSetTextColor(gs, CF_INDEX, C_BLUE, 0, 0);
-        SetFont(gs, FONT_SCREEN, 12, TRUE);
-        GrDrawText(gs, 18, y, r->RR_label, 0);
+        SetFont(gs, FONT_TITLE, 12, TRUE);
+        SysDrawText(gs, 18, y, r->RR_label);
         GrSetLineColor(gs, CF_INDEX, C_DARK_GRAY, 0, 0);
         GrDrawHLine(gs, 18, y + 14, PAGE_W - 20);
     } else {
         GrSetTextColor(gs, CF_INDEX, C_DARK_GRAY, 0, 0);
-        SetFont(gs, FONT_SCREEN, 10, FALSE);
-        GrDrawText(gs, 24, y + 1, r->RR_label, 0);
+        SetFont(gs, FONT_LABEL, 10, FALSE);
+        SysDrawText(gs, 24, y + 1, r->RR_label);
         GrSetTextColor(gs, CF_INDEX, C_BLACK, 0, 0);
-        SetFont(gs, FONT_SCREEN, 10, TRUE);
-        GrDrawText(gs, VALUE_X, y + 1, r->RR_value, 0);
+        SetFont(gs, FONT_TEXT, 10, TRUE);
+        SysDrawText(gs, VALUE_X, y + 1, r->RR_value);
     }
 }
 
@@ -2838,8 +2934,8 @@ DrawButton(GStateHandle gs, const char *text, Boolean pressed)
     GrSetLineColor(gs, CF_INDEX, C_DARK_GRAY, 0, 0);
     GrDrawRoundRect(gs, BTN_LEFT, BTN_TOP, BTN_RIGHT, BTN_BOTTOM, 5);
     GrSetTextColor(gs, CF_INDEX, C_WHITE, 0, 0);
-    SetFont(gs, FONT_SCREEN, 11, TRUE);
-    GrDrawText(gs, BTN_LEFT + 14, BTN_TOP + 4, text, 0);
+    SetFont(gs, FONT_LABEL, 11, TRUE);
+    SysDrawText(gs, BTN_LEFT + 14, BTN_TOP + 4, text);
 }
 
 /*
@@ -2925,8 +3021,8 @@ static void
 GTitle(GStateHandle gs, sword x, sword y, const char *s)
 {
     GrSetTextColor(gs, CF_INDEX, C_BLUE, 0, 0);
-    SetFont(gs, FONT_SCREEN, 11, TRUE);
-    GrDrawText(gs, x, y, s, 0);
+    SetFont(gs, FONT_TITLE, 11, TRUE);
+    SysDrawText(gs, x, y, s);
 }
 
 /*
@@ -3036,24 +3132,24 @@ DrawGrafikPage(GStateHandle gs)
     SetFont(gs, FID_DTC_URW_MONO, 12, FALSE);
     GrDrawText(gs, 260, 228, "URW Mono 12", 0);
     SetFont(gs, FID_BERKELEY, 10, FALSE);
-    GrDrawText(gs, 380, 230, "Berkeley 10", 0);
+    SysDrawText(gs, 380, 230, "Berkeley 10");
     SetFont(gs, FID_ESQUIRE, 12, FALSE);
-    GrDrawText(gs, 480, 228, "Esquire 12", 0);
-    SetFont(gs, FONT_SCREEN, 12, FALSE);
+    SysDrawText(gs, 480, 228, "Esquire 12");
+    SetFont(gs, FONT_TEXT, 12, FALSE);
     y = 250;
     /*
      * Stile nacheinander an- und den vorigen ausschalten: fett,
      * kursiv, unterstrichen, durchgestrichen, Umriss; danach Umriss
      * aus und ein großes rotes Beispiel in URW Roman 24.
      */
-    GrSetTextStyle(gs, TS_BOLD, 0);        GrDrawText(gs, 18, y, STR(@StrFett), 0);
-    GrSetTextStyle(gs, TS_ITALIC, TS_BOLD); GrDrawText(gs, 70, y, STR(@StrKursiv), 0);
+    GrSetTextStyle(gs, TS_BOLD, 0);     SysDrawText(gs, 18, y, STR(@StrFett));
+    GrSetTextStyle(gs, TS_ITALIC, TS_BOLD); SysDrawText(gs, 70, y, STR(@StrKursiv));
     GrSetTextStyle(gs, TS_UNDERLINE, TS_ITALIC);
-    GrDrawText(gs, 130, y, STR(@StrUnterstrichen), 0);
+    SysDrawText(gs, 130, y, STR(@StrUnterstrichen));
     GrSetTextStyle(gs, TS_STRIKE_THRU, TS_UNDERLINE);
-    GrDrawText(gs, 240, y, STR(@StrDurchgestrichen), 0);
+    SysDrawText(gs, 240, y, STR(@StrDurchgestrichen));
     GrSetTextStyle(gs, TS_OUTLINE, TS_STRIKE_THRU);
-    GrDrawText(gs, 370, y, STR(@StrUmriss), 0);
+    SysDrawText(gs, 370, y, STR(@StrUmriss));
     GrSetTextStyle(gs, 0, TS_OUTLINE);
     SetFont(gs, FID_DTC_URW_ROMAN, 24, TRUE);
     GrSetTextColor(gs, CF_RGB, 200, 0, 120);
@@ -3065,33 +3161,33 @@ DrawGrafikPage(GStateHandle gs)
      * GrSaveState/GrRestoreState halten die Drehung lokal.
      */
     /* gedrehter Text */
-    SetFont(gs, FONT_SCREEN, 10, FALSE);
+    SetFont(gs, FONT_TEXT, 10, FALSE);
     for (i = 0; i < 8; i++) {
         GrSaveState(gs);
         GrApplyTranslation(gs, MakeWWFixed(560), MakeWWFixed(340));
         GrApplyRotation(gs, MakeWWFixed(i * 45));
         GrSetTextColor(gs, CF_INDEX, i + 1, 0, 0);
-        GrDrawText(gs, 6, -5, "FreeGEOS", 0);
+        SysDrawText(gs, 6, -5, "FreeGEOS");
         GrRestoreState(gs);
     }
 
     /* Bitmaps */
     GTitle(gs, 18, 282, STR(@StrBitmapsGrDrawBitmap));
     GrDrawBitmap(gs, 18, 300, (const Bitmap *) iconBitmap, NULL);
-    SetFont(gs, FONT_SCREEN, 9, FALSE);
+    SetFont(gs, FONT_LABEL, 9, FALSE);
     GrSetTextColor(gs, CF_INDEX, C_BLACK, 0, 0);
-    GrDrawText(gs, 18, 334, STR(@Str4BitMaske), 0);
+    SysDrawText(gs, 18, 334, STR(@Str4BitMaske));
     GrDrawBitmap(gs, 130, 308, (const Bitmap *) bmp24, NULL);
-    GrDrawText(gs, 130, 334, STR(@Str24BitNurEchtfarben), 0);
+    SysDrawText(gs, 130, 334, STR(@Str24BitNurEchtfarben));
     GrSetAreaColor(gs, CF_INDEX, C_RED, 0, 0);
     GrFillBitmap(gs, 280, 306, (const Bitmap *) bmp1, NULL);
-    GrDrawText(gs, 280, 334, STR(@Str1Bit), 0);
+    SysDrawText(gs, 280, 334, STR(@Str1Bit));
 
     /* Zeichensatz */
     GTitle(gs, 18, 354, STR(@StrZeichensatz));
-    SetFont(gs, FONT_SCREEN, 12, FALSE);
+    SetFont(gs, FONT_TEXT, 12, FALSE);
     GrSetTextColor(gs, CF_INDEX, C_BLACK, 0, 0);
-    GrDrawText(gs, 18, 372, "ÄÖÜ äöü ß € © ° « » … – Ç É ñ å ø", 0);
+    SysDrawText(gs, 18, 372, "ÄÖÜ äöü ß € © ° « » … – Ç É ñ å ø");
 }
 
 /***********************************************************************
@@ -3146,7 +3242,8 @@ KeyName(char *buf, word ch)
  * DrawKeys: linke Hälfte der Eingabeseite. Löscht zuerst ihren
  * Bereich weiß, damit alte Zeilen nicht stehen bleiben, dann
  * Titel, Spaltenköpfe und die Tastenliste, neueste oben, mit
- * Nummer, Name, CX und DL/DH in Monospace-Schrift.
+ * Nummer, Name, CX und DL/DH in Bison (Systemschrift mit
+ * fester Zeichenbreite, darum stehen die Spalten gerade).
  */
 static void
 DrawKeys(GStateHandle gs)
@@ -3159,17 +3256,17 @@ DrawKeys(GStateHandle gs)
     GrFillRect(gs, 12, ROW_Y, 318, BODY_BOTTOM - 2);
     GTitle(gs, 18, ROW_Y, STR(@StrTastaturMSGMETAKBD));
     GrSetTextColor(gs, CF_INDEX, C_BLACK, 0, 0);
-    SetFont(gs, FONT_SCREEN, 10, FALSE);
-    GrDrawText(gs, 18, ROW_Y + 20, STR(@StrLetzteTastenNeuesteOben), 0);
-    SetFont(gs, FID_DTC_URW_MONO, 10, TRUE);
-    GrDrawText(gs, 18, ROW_Y + 38, "Nr.   Zeichen       CX     DL/DH", 0);
+    SetFont(gs, FONT_LABEL, 10, FALSE);
+    SysDrawText(gs, 18, ROW_Y + 20, STR(@StrLetzteTastenNeuesteOben));
+    SetFont(gs, FONT_NUMBER, 12, TRUE);
+    SysDrawText(gs, 18, ROW_Y + 38, "Nr.   Zeichen       CX     DL/DH");
     GrSetLineColor(gs, CF_INDEX, C_DARK_GRAY, 0, 0);
     GrDrawHLine(gs, 18, ROW_Y + 52, 310);
-    SetFont(gs, FID_DTC_URW_MONO, 10, FALSE);
+    SetFont(gs, FONT_NUMBER, 12, FALSE);
     if (!numKeys) {
-        SetFont(gs, FONT_SCREEN, 10, FALSE);
+        SetFont(gs, FONT_LABEL, 10, FALSE);
         GrSetTextColor(gs, CF_INDEX, C_DARK_GRAY, 0, 0);
-        GrDrawText(gs, 18, ROW_Y + 58, STR(@StrNochKeineTasteGedrueckt), 0);
+        SysDrawText(gs, 18, ROW_Y + 58, STR(@StrNochKeineTasteGedrueckt));
         return;
     }
     for (i = 0; i < numKeys; i++) {
@@ -3178,7 +3275,7 @@ DrawKeys(GStateHandle gs)
         KeyName(n, k->KE_char);
         sprintf(b, "%4u  %-12s  %04Xh  %02X/%02X", k->KE_nr, n,
                 k->KE_char, k->KE_flags & 0xff, k->KE_flags >> 8);
-        GrDrawText(gs, 18, y, b, 0);
+        SysDrawText(gs, 18, y, b);
     }
 }
 
@@ -3200,12 +3297,12 @@ DrawMouseValues(GStateHandle gs)
     GrSetTextColor(gs, CF_INDEX, C_BLACK, 0, 0);
 
 #define MV(label, val) \
-    SetFont(gs, FONT_SCREEN, 10, FALSE); \
+    SetFont(gs, FONT_LABEL, 10, FALSE); \
     GrSetTextColor(gs, CF_INDEX, C_DARK_GRAY, 0, 0); \
-    GrDrawText(gs, 330, y, label, 0); \
-    SetFont(gs, FONT_SCREEN, 10, TRUE); \
+    SysDrawText(gs, 330, y, label); \
+    SetFont(gs, FONT_TEXT, 10, TRUE); \
     GrSetTextColor(gs, CF_INDEX, C_BLACK, 0, 0); \
-    GrDrawText(gs, 460, y, val, 0); \
+    SysDrawText(gs, 460, y, val); \
     y += ROW_H;
 
     sprintf(b, "%d, %d", mouseX, mouseY);
@@ -3261,10 +3358,10 @@ DrawEingabePage(GStateHandle gs)
     DrawKeys(gs);
     GTitle(gs, 330, ROW_Y, STR(@StrMausEigenesVisObjekt));
     DrawMouseValues(gs);
-    SetFont(gs, FONT_SCREEN, 10, FALSE);
+    SetFont(gs, FONT_LABEL, 10, FALSE);
     GrSetTextColor(gs, CF_INDEX, C_BLACK, 0, 0);
-    GrDrawText(gs, PAD_LEFT, PAD_TOP - 16,
-               STR(@StrMalflaecheMitGedrueckterMaus), 0);
+    SysDrawText(gs, PAD_LEFT, PAD_TOP - 16,
+                STR(@StrMalflaecheMitGedrueckterMaus));
     GrSetAreaColor(gs, CF_INDEX, C_WHITE, 0, 0);
     GrFillRect(gs, PAD_LEFT, PAD_TOP, PAD_RIGHT, PAD_BOTTOM);
     GrSetLineColor(gs, CF_INDEX, C_DARK_GRAY, 0, 0);
@@ -3747,29 +3844,29 @@ DrawFontsPage(GStateHandle gs)
     ApplyPageTransform(gs);
     sprintf(b, STR(@StrInstallierteSchriften), numFonts);
     GrSetTextColor(gs, CF_INDEX, C_BLUE, 0, 0);
-    SetFont(gs, FONT_SCREEN, 12, TRUE);
-    GrDrawText(gs, 18, ROW_Y, b, 0);
+    SetFont(gs, FONT_TEXT, 12, TRUE);
+    SysDrawText(gs, 18, ROW_Y, b);
     sprintf(b, STR(@StrTrueTypeTreiberInfo),
             ttfDriver ? STR(@StrGeladen) : STR(@StrNichtGeladen), numTtfFiles);
-    SetFont(gs, FONT_SCREEN, 10, FALSE);
+    SetFont(gs, FONT_LABEL, 10, FALSE);
     GrSetTextColor(gs, CF_INDEX, C_DARK_GRAY, 0, 0);
-    GrDrawText(gs, 250, ROW_Y + 2, b, 0);
+    SysDrawText(gs, 250, ROW_Y + 2, b);
     /* Spaltenkoepfe wie in der GeoWorks-1-Fassung */
-    SetFont(gs, FONT_SCREEN, 10, TRUE);
+    SetFont(gs, FONT_LABEL, 10, TRUE);
     GrSetTextColor(gs, CF_INDEX, C_DARK_GRAY, 0, 0);
-    GrDrawText(gs, 22,  ROW_Y + 19, STR(@StrSpName), 0);
-    GrDrawText(gs, 150, ROW_Y + 19, STR(@StrSpDatei), 0);
-    GrDrawText(gs, 248, ROW_Y + 19, STR(@StrSpID), 0);
-    GrDrawText(gs, 318, ROW_Y + 19, STR(@StrSpArt), 0);
-    GrDrawText(gs, 428, ROW_Y + 19, STR(@StrSpMuster), 0);
+    SysDrawText(gs, 22,  ROW_Y + 19, STR(@StrSpName));
+    SysDrawText(gs, 150, ROW_Y + 19, STR(@StrSpDatei));
+    SysDrawText(gs, 248, ROW_Y + 19, STR(@StrSpID));
+    SysDrawText(gs, 318, ROW_Y + 19, STR(@StrSpArt));
+    SysDrawText(gs, 428, ROW_Y + 19, STR(@StrSpMuster));
     GrSetLineColor(gs, CF_INDEX, C_DARK_GRAY, 0, 0);
     GrSetLineWidth(gs, MakeWWFixed(2));
     GrDrawHLine(gs, 18, ROW_Y + 33, PAGE_W - 18);
     GrSetLineWidth(gs, MakeWWFixed(1));
     if (!total || !fontBlock) {
-        SetFont(gs, FONT_SCREEN, 10, FALSE);
+        SetFont(gs, FONT_LABEL, 10, FALSE);
         GrSetTextColor(gs, CF_INDEX, C_DARK_GRAY, 0, 0);
-        GrDrawText(gs, 24, FONT_LIST_Y, STR(@StrKeineSchriften), 0);
+        SysDrawText(gs, 24, FONT_LIST_Y, STR(@StrKeineSchriften));
         GrRestoreState(gs);
         return;
     }
@@ -3814,29 +3911,33 @@ DrawFontsPage(GStateHandle gs)
             /* TrueType-Datei, die FreeGEOS nicht geladen hat */
             const TtfMissing *m = &tm[i - numFonts];
             GrSetTextColor(gs, CF_INDEX, C_DARK_GRAY, 0, 0);
-            SetFont(gs, FONT_SCREEN, 10, TRUE);
-            GrDrawText(gs, 22, y + 3, m->TM_family, 0);
-            SetFont(gs, FONT_SCREEN, 10, FALSE);
+            SetFont(gs, FONT_TEXT, 10, TRUE);
+            SysDrawText(gs, 22, y + 3, m->TM_family);
+            /* Datei/Art in Esquire: Berkeley ist in den engen
+             * Spalten zu breit und wuerde in die ID laufen */
+            SetFont(gs, FONT_LABEL, 10, FALSE);
             sprintf(b, "TTF\\%s", m->TM_file);
-            GrDrawText(gs, 150, y + 3, b, 0);
+            SysDrawText(gs, 150, y + 3, b);
             GrSetTextColor(gs, CF_INDEX, C_RED, 0, 0);
-            GrDrawText(gs, 304, y + 3, STR(@StrTtfNichtGeladen), 0);
+            SysDrawText(gs, 304, y + 3, STR(@StrTtfNichtGeladen));
             y += FONT_ROW_H;
             continue;
         }
         GrSetTextColor(gs, CF_INDEX, C_BLACK, 0, 0);
-        SetFont(gs, FONT_SCREEN, 10, TRUE);
-        GrDrawText(gs, 22, y + 3, fe[i].FES_name, 0);
+        SetFont(gs, FONT_TEXT, 10, TRUE);
+        SysDrawText(gs, 22, y + 3, fe[i].FES_name);
         fx = &FONT_EXTRA(fe)[i];
-        SetFont(gs, FONT_SCREEN, 10, FALSE);
+        /* Datei, ID und Art in Esquire (schmaler als Berkeley),
+         * sonst ueberlappen die Spalten bei langen TTF-Namen */
+        SetFont(gs, FONT_LABEL, 10, FALSE);
         if (fx->FX_ttfFiles > 1) {
             sprintf(b, "%s +%u", fx->FX_file, fx->FX_ttfFiles - 1);
         } else {
             strcpy(b, fx->FX_file[0] ? fx->FX_file : "-");
         }
-        GrDrawText(gs, 150, y + 3, b, 0);
+        SysDrawText(gs, 150, y + 3, b);
         sprintf(b, "%u (%04Xh)", fe[i].FES_ID, fe[i].FES_ID);
-        GrDrawText(gs, 248, y + 3, b, 0);
+        SysDrawText(gs, 248, y + 3, b);
         GrSetTextColor(gs, CF_INDEX, C_DARK_GRAY, 0, 0);
         strcpy(b, FontMakerText(fe[i].FES_ID, fx));
         if (!fx->FX_outline) {
@@ -3845,7 +3946,7 @@ DrawFontsPage(GStateHandle gs)
                 sprintf(b + strlen(b), "%c%u", j ? '/' : ' ', fx->FX_sizes[j]);
             }
         }
-        GrDrawText(gs, 318, y + 3, b, 0);
+        SysDrawText(gs, 318, y + 3, b);
     /*
      * Muster in eigener Schrift, mit Ausschnitt auf die Spalte, damit
      * breite Schriften nicht in die Nachbarzeile laufen. Bitmap-
@@ -3943,8 +4044,8 @@ DrawKlangButton(GStateHandle gs, word row, word i)
     GrSetLineColor(gs, CF_INDEX, C_DARK_GRAY, 0, 0);
     GrDrawRoundRect(gs, r.R_left, r.R_top, r.R_right, r.R_bottom, 5);
     GrSetTextColor(gs, CF_INDEX, C_WHITE, 0, 0);
-    SetFont(gs, FONT_SCREEN, 10, TRUE);
-    GrDrawText(gs, r.R_left + 8, r.R_top + 6, KlangButtonText(row, i), 0);
+    SetFont(gs, FONT_LABEL, 10, TRUE);
+    SysDrawText(gs, r.R_left + 8, r.R_top + 6, KlangButtonText(row, i));
 }
 
 /*
@@ -3959,8 +4060,8 @@ DrawKlangStatus(GStateHandle gs)
     GrFillRect(gs, 14, KL_ROW2_Y + KL_BTN_H + 10, PAGE_W - 14, KL_ROW2_Y + KL_BTN_H + 30);
     if (soundStatus) {
         GrSetTextColor(gs, CF_INDEX, C_BLUE, 0, 0);
-        SetFont(gs, FONT_SCREEN, 10, TRUE);
-        GrDrawText(gs, 22, KL_ROW2_Y + KL_BTN_H + 12, soundStatus, 0);
+        SetFont(gs, FONT_TEXT, 10, TRUE);
+        SysDrawText(gs, 22, KL_ROW2_Y + KL_BTN_H + 12, soundStatus);
     }
 }
 
@@ -3993,9 +4094,9 @@ DrawKlangPage(GStateHandle gs)
         KROW(RK_ROW, STR(@StrBlasterSB), hw.blaster);
     }
 #undef KROW
-    SetFont(gs, FONT_SCREEN, 9, FALSE);
+    SetFont(gs, FONT_LABEL, 9, FALSE);
     GrSetTextColor(gs, CF_INDEX, C_DARK_GRAY, 0, 0);
-    GrDrawText(gs, 24, y + 4, STR(@StrKlangHinweis), 0);
+    SysDrawText(gs, 24, y + 4, STR(@StrKlangHinweis));
 
     GTitle(gs, 18, KL_ROW1_Y - 22, STR(@StrAbspielen));
     for (i = 0; i < 4; i++) DrawKlangButton(gs, 0, i);
@@ -4201,10 +4302,11 @@ UpdateWindowSizes(WindowHandle win)
 /* Skalierung, Dokumentgroesse und Schrift aus der Groesse der Ansicht */
 /*
  * ComputeLayout: aus der Ansichtsgröße vw/vh Skalierung, Dokument-
- * größe, Zentrierung und Bildschirmschrift berechnen. Rückgabe
- * TRUE, wenn sich die Dokumentgröße geändert hat (dann muss die
- * Geometrie neu berechnet werden). Verändert gScale, gOffX/Y,
- * docW/docH, viewW/viewH und screenFont.
+ * größe und Zentrierung berechnen. Rückgabe TRUE, wenn sich die
+ * Dokumentgröße geändert hat (dann muss die Geometrie neu
+ * berechnet werden). Verändert gScale, gOffX/Y, docW/docH und
+ * viewW/viewH. Die Systemschrift-Größe folgt gScale erst beim
+ * Zeichnen (SysDrawText), hier wird keine Schrift umgeschaltet.
  *
  * Auf der Schriftenseite wird das Dokument um die nicht
  * sichtbaren Listenzeilen höher als die Ansicht. Erst dadurch
@@ -4247,7 +4349,6 @@ ComputeLayout(word vw, word vh)
     }
     gOffX = (sword) ((docW - pw) / 2);
     gOffY = 0;
-    screenFont = (gScale <= ESQUIRE_MAX_SCALE) ? FID_ESQUIRE : FID_DTC_URW_SANS;
     UpdateFontFrameOffset();
     return (docW != ow || docH != oh);
 }
@@ -5121,7 +5222,7 @@ static const char * const helpContexts[10] = {
         GrFillRect(gs, 21, tTop + 1, PAGE_W - 21, tBottom - 1);
         GrSaveState(gs);
         GrSetClipRect(gs, PCT_REPLACE, 21, tTop + 1, PAGE_W - 21, tBottom - 1);
-        SetFont(gs, FONT_SCREEN, 12, FALSE);
+        SetFont(gs, FONT_TEXT, 12, FALSE);
         DrawButton(gs, STR(@StrMessungLaeuft), TRUE);
         bRect = BenchRun(gs, 0);
         bText = BenchRun(gs, 1);
