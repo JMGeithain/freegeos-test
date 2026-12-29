@@ -1,6 +1,6 @@
 /***********************************************************************
  *
- *  PROJEKT:   FreeGEOS Test 1.4
+ *  PROJEKT:   FreeGEOS Test 1.4.5
  *             FreeGEOS-Ausgabe von "GeoWorks 1.x Test" (GWTEST.GEO)
  *  DATEI:     gtsfree.goc
  *  LIZENZ:    MIT
@@ -113,8 +113,19 @@
 #define PG_SCHRIFTEN    8
 #define PG_KLANG        9
 
-/* Hilfedatei in USERDATA\HELP (GEOS-Name, in GeoWrite erstellt) */
-#define HELP_FILE       "FGTest Hilfe"
+/*
+ * Hilfedatei in USERDATA\HELP: Langname "FreeGEOS Test Hilfe",
+ * DOS-Name FGTESTH.000. Bis 1.4.1 hiess sie "FGTest Hilfe"
+ * (GTSFREE.000); bei Johannes fand die Hilfe damit den Abschnitt
+ * TOC nicht (Fehler HP-02, 28.12.2026), vermutlich weil eine
+ * aeltere Datei gleichen Langnamens in USERDATA\HELP die neue
+ * verdeckte. Der neue, eindeutige Name kann nicht mehr mit einer
+ * alten Fassung verwechselt werden; die alte "FGTest Hilfe" in
+ * USERDATA\HELP loeschen. Der Kontext TOC steht in der Datei,
+ * erzeugt mit hilfe-generator/hilfe_erzeugen.py aus
+ * hilfe/HILFE-VORSCHLAG.TXT.
+ */
+#define HELP_FILE       "FreeGEOS Test Hilfe"
 /*
  * Zehn Reiter, aber nur die ersten sechs Seiten (Übersicht bis
  * Leistung) bilden den Bericht für Speichern, Kopieren und Drucken;
@@ -455,6 +466,14 @@ typedef struct {
 @class GTContentClass, VisContentClass;
 @endc;
 
+/* Info-Dialog ist seit 1.4.5 NICHT mehr modal (Muster
+ * Wimmelbildpuzzle 1.1.4): Diese Klasse faengt ESC selbst ab
+ * und meldet jedes Schliessen an die Seite, damit infoModal
+ * faellt und Fokus/Ziel zurueckkommen - auch beim Schliessen
+ * ueber das Fensterkreuz, das keinen Knopf ausloest. */
+@class GTDialogClass, GenInteractionClass;
+@endc
+
 /* Die Seite: eigene Vis-Klasse mit Mausgriff (wie im Original) */
 /*
  * Die Seite selbst ist ein eigenes Vis-Objekt: Sie zeichnet alles
@@ -469,6 +488,7 @@ typedef struct {
     @message void MSG_GT_PAGE_MEASURE();
     @message void MSG_GT_PAGE_HELP();
     @message void MSG_GT_PAGE_INFO();
+    @message void MSG_GT_PAGE_INFO_CLOSED();
     @message void MSG_GT_PAGE_STATUS(const char *msg);
     @message void MSG_GT_PAGE_KEY(word character, word flags);
     @instance byte GTPI_drawing = 0;
@@ -482,6 +502,7 @@ typedef struct {
 @classdecl GTProcessClass, neverSaved;
 @classdecl GTContentClass;
 @classdecl GTPageClass;
+@classdecl GTDialogClass;
 
 /***********************************************************************
  *              Globale Variablen (dgroup)
@@ -515,6 +536,15 @@ static word         curPage     = PG_UEBERSICHT;
 static word         lastTab     = PG_UEBERSICHT;
 static word         scrollPos[10];
 static const char  *statusMsg   = NULL;
+/* infoModal (Version 1.4.3, nicht modal seit 1.4.5): TRUE,
+ * solange das Info-Fenster offen ist. In dieser Zeit malt das
+ * Programm nicht direkt (BeginDirect gibt NullHandle zurueck)
+ * und Seite/Menue/Tasten ruhen (Sperren in den Handlern),
+ * damit nichts unter den Dialog geraet; gesetzt wird die
+ * Variable in MSG_GT_PAGE_INFO, geloescht meldet das
+ * Schliessen ueber MSG_GT_PAGE_INFO_CLOSED (OK, ESC oder
+ * Fensterkreuz, siehe GTDialogClass). */
+static Boolean      infoModal   = FALSE;
 
 /*
  * Bildschirm- und Fenstergröße in Bildpunkten, von MSG_VIS_DRAW
@@ -711,7 +741,7 @@ static const char *modelNames[8];
     gcnList(MANUFACTURER_ID_GEOWORKS, GAGCNLT_SELF_LOAD_OPTIONS) =
         @GTPrintControl;
     ATTR_GEN_APPLICATION_PRINT_CONTROL = @GTPrintControl;
-    ATTR_GEN_HELP_FILE = "FGTest Hilfe";
+    ATTR_GEN_HELP_FILE = "FreeGEOS Test Hilfe";
 }
 
 /*
@@ -1017,7 +1047,7 @@ static const char *modelNames[8];
     HINT_SIZE_WINDOW_AS_RATIO_OF_PARENT = {
         SWSS_RATIO | PCT_80, SWSS_RATIO | PCT_80 };
     HINT_CENTER_WINDOW;
-    /* echte Hilfe: USERDATA\HELP\FGTest Hilfe, Kontext TOC */
+    /* echte Hilfe: USERDATA\HELP\FreeGEOS Test Hilfe, Kontext TOC */
     ATTR_GEN_HELP_CONTEXT = "TOC";
 }
 
@@ -1091,25 +1121,41 @@ static const char *modelNames[8];
 
 @object GenTriggerClass GTInfoTrigger = {
     GI_visMoniker = 'I', "Info über FreeGEOS Test";
-    GTI_destination = @GTAboutDialog;
-    GTI_actionMsg = MSG_GEN_INTERACTION_INITIATE;
+    /* Ueber die Seite (Version 1.4.3) statt direkt an den Dialog:
+     * MSG_GT_PAGE_INFO setzt infoModal, bevor der Dialog
+     * aufgeht, damit kein Direkt-Malen unter ihn geraet. */
+    GTI_destination = @GTPage;
+    GTI_actionMsg = MSG_GT_PAGE_INFO;
     HINT_TRIGGER_BRINGS_UP_WINDOW;
 }
 
 /* ---------- Info-Fenster (wie in GeoMoorhuhn lite) ---------- */
 
 /*
- * Modaler Info-Dialog: Name, Version, Logo, Copyright und OK.
+ * Info-Dialog: Name, Version, Logo, Copyright und OK.
  * GIA_NOT_USER_INITIATABLE heißt: nur das Programm öffnet ihn,
  * nicht der Benutzer über die Fensterliste.
+ * NICHT modal (1.4.5, Muster Wimmelbildpuzzle 1.1.4): Solange
+ * ein modaler Dialog offen ist, deaktiviert die Oberflaeche
+ * das Hauptfenster und legt ihre Schraffur ueber Titel, Menue
+ * und Seite; bei Johannes blieb dieses diagonale Band ab dem
+ * zweiten Info-Oeffnen stehen (1.4.2 bis 1.4.4, trotz
+ * Zeichen-Zustand-Reset und ohne unnoetige Invalidierung),
+ * und beim ersten Oeffnen von 1.4.4 fror alles ein, die
+ * untere Haelfte (Copyright, KI-Zeile, OK) fehlte. Ohne
+ * GIA_MODAL deaktiviert die Oberflaeche nichts und
+ * schraffiert nichts. Dass der Benutzer waehrenddessen nicht
+ * weiterklickt, sichern die infoModal-Sperren in Seite,
+ * Menue und Prozess; ESC und Fensterkreuz behandelt
+ * GTDialogClass.
  */
-@object GenInteractionClass GTAboutDialog = {
+@object GTDialogClass GTAboutDialog = {
     GI_visMoniker = "Info über FreeGEOS Test";
     GI_attrs = @default | GA_KBD_SEARCH_PATH;
     GI_comp = @GTAboutLine1, @GTAboutLine2, @GTAboutLogoGlyph,
-              @GTAboutLine4, @GTAboutLine5, @GTAboutOK;
+              @GTAboutLine4, @GTAboutLine5, @GTAboutLine6, @GTAboutOK;
     GII_visibility = GIV_DIALOG;
-    GII_attrs = @default | GIA_MODAL | GIA_NOT_USER_INITIATABLE;
+    GII_attrs = @default | GIA_NOT_USER_INITIATABLE;
     HINT_CENTER_CHILDREN_HORIZONTALLY;
 }
 
@@ -1117,7 +1163,7 @@ static const char *modelNames[8];
     GI_visMoniker = "FreeGEOS Test";
 }
 @object GenGlyphClass GTAboutLine2 = {
-    GI_visMoniker = "Version 1.4";
+    GI_visMoniker = "Version 1.4.7";
 }
 @object GenGlyphClass GTAboutLogoGlyph = {
     GI_visMoniker = list { @GTAboutLogo };
@@ -1128,20 +1174,38 @@ static const char *modelNames[8];
 @object GenGlyphClass GTAboutLine5 = {
     GI_visMoniker = "Johannes Möller, Syhra";
 }
+/* KI-Hinweis (Johannes, 28.12.2026): Diese Zeile steht in
+ * allen seinen Info-Fenstern, damit sichtbar ist, dass das
+ * Programm mit Hilfe von KI erstellt wurde. */
+@object GenGlyphClass GTAboutLine6 = { GI_visMoniker = "Programmiert mit Hilfe von KI (Muse, ChatGPT und Claude)"; }
 /*
- * OK schließt den Dialog (GA_SIGNAL_INTERACTION_COMPLETE) und ist
- * die Voreinstellung für die Eingabetaste. IC_OK kennzeichnet ihn
- * als den Antwortknopf des Dialogs, und der Esc-Beschleuniger
- * löst ihn auch mit der Esc-Taste aus; ohne beides blieb Esc im
- * Info-Fenster wirkungslos (in FreeGEOS geprüft). Der Dialog
- * sucht Tastaturkürzel in seinen Kindern (GA_KBD_SEARCH_PATH).
+ * OK schließt den Dialog (GA_SIGNAL_INTERACTION_COMPLETE), ist
+ * die Voreinstellung für die Eingabetaste und traegt seit
+ * Version 1.4.3 den Moniker @VMO_CANCEL: Damit macht die
+ * Oberflaeche ESC zur Abbrechen-Taste genau dieses einen
+ * Knopfes und schliesst nur den Dialog (siehe GTAboutOK).
  */
 @object GenTriggerClass GTAboutOK = {
-    GI_visMoniker = "OK";
-    GI_attrs = @default | GA_SIGNAL_INTERACTION_COMPLETE
-                        | GA_KBD_SEARCH_PATH;
-    GI_kbdAccelerator = @specificUI ESCAPE;
-    ATTR_GEN_TRIGGER_INTERACTION_COMMAND = { IC_OK };
+    /* @VMO_CANCEL wie bei GeoWecker, GeoWeihnacht 1.3.4 und
+     * Wimmelbildpuzzle (Version 1.4.3): Erst dieser Moniker
+     * macht den Knopf fuer die Oberflaeche zum Abbrechen-Knopf,
+     * ESC loest dann genau ihn aus und schliesst nur das
+     * Info-Fenster. Bis 1.4.2 fehlte er; ESC lief allein ueber
+     * das Tastenkuerzel GI_kbdAccelerator ESCAPE mit
+     * GA_KBD_SEARCH_PATH und die Kennzeichnung IC_OK - bei
+     * GeoWeihnacht schloss ESC damit Info und ganzes Programm.
+     * Tastenkuerzel und IC_OK sind darum entfernt, die
+     * Beschriftung bleibt "OK", Klick und Eingabetaste
+     * (Standardaktion) gehen wie bisher. Ziel ist die Seite:
+     * Beim Schliessen - OK-Klick wie ESC (GTDialogClass) -
+     * bekommt sie MSG_GT_PAGE_INFO_CLOSED, loescht infoModal
+     * und holt Fokus und Ziel zurueck, damit das Hauptfenster
+     * nicht deaktiviert (schraffiert) stehen bleibt.
+     * GA_SIGNAL_INTERACTION_COMPLETE schliesst den Dialog. */
+    GI_visMoniker = @VMO_CANCEL, "OK";
+    GTI_destination = @GTPage;
+    GTI_actionMsg = MSG_GT_PAGE_INFO_CLOSED;
+    GI_attrs = @default | GA_SIGNAL_INTERACTION_COMPLETE;
     HINT_SEEK_REPLY_BAR;
     HINT_DEFAULT_DEFAULT_ACTION;
 }
@@ -4885,6 +4949,8 @@ PrintReport(GStateHandle gs, word totalPages, optr pc)
     FileHandle fh;
     Boolean    ok = FALSE;
 
+    if (infoModal) return;   /* Info offen: Menue ruht (1.4.5) */
+
     mh = ReportText(TRUE, &len);
     if (mh) {
         FilePushDir();
@@ -4916,6 +4982,8 @@ PrintReport(GStateHandle gs, word totalPages, optr pc)
     MemHandle mh;
     word      len = 0;
     optr      textObj;
+
+    if (infoModal) return;   /* Info offen: Menue ruht (1.4.5) */
 
     mh = ReportText(FALSE, &len);
     if (!mh) {
@@ -4962,10 +5030,12 @@ ViewResized(word w, word h)
      * Rollbalken eingestellte Position nicht zurücksetzen.
      */
     Boolean sizeChanged = (w != viewW || h != viewH);
+    Boolean docChanged;
     word oldViewH = viewH;
     word oldDocH = docH;
 
-    if (ComputeLayout(w, h)) {
+    docChanged = ComputeLayout(w, h);
+    if (docChanged) {
         @send GTPage::MSG_VIS_MARK_INVALID(VOF_GEOMETRY_INVALID,
                                           VUM_DELAYED_VIA_APP_QUEUE);
     }
@@ -4979,7 +5049,21 @@ ViewResized(word w, word h)
             SetFontScrollPos(scrollPos[PG_SCHRIFTEN]);
         }
     }
-    @send GTPage::MSG_VIS_INVALIDATE();
+    /* Nur bei wirklich geaenderter Groesse neu malen lassen
+     * (1.4.4): Frueher invalidierte jede Groessenmeldung die
+     * Seite, auch eine mit gleicher Groesse beim Oeffnen und
+     * Schliessen des modalen Info-Fensters. Die Oberflaeche
+     * markiert die ungueltige Flaeche schraffiert; ging die
+     * Info auf langsamem System wieder auf, bevor das
+     * verzögerte Neumalen lief, blieb das Schraffurband samt
+     * Diagonale ueber Seite, Titel und Dialog stehen (in
+     * Basebox mit 3000 Zyklen reproduziert, auch in 1.4.3).
+     * Den beim Schliessen freigelegten Teil malt der
+     * Expose-Pfad selbst, dafuer braucht es keine
+     * Invalidierung. */
+    if (sizeChanged || docChanged) {
+        @send GTPage::MSG_VIS_INVALIDATE();
+    }
 }
 
 /*
@@ -5067,11 +5151,52 @@ ViewResized(word w, word h)
  * Seiten-Transformation einstellen. Aufrufer muss ihn mit
  * GrDestroyState freigeben; NullHandle heißt Zeichnen entfällt.
  */
+/*
+ * ResetDrawingState: Zeichen-Zustand ausdruecklich auf die
+ * Grundwerte zuruecksetzen (Version 1.4.3, wie GeoWeihnacht
+ * 1.3.5 und Wimmelbildpuzzle 1.1.1). Solange das modale
+ * Info-Fenster offen ist, schraffiert die Oberflaeche das
+ * Hauptfenster und stellt dafuer Raster, Muster und Mischart
+ * an ihrem GState ein. Erbt unser GState diese Werte, wird
+ * auch unser Bild nur schraffiert ausgegeben - das diagonale
+ * Schraffurband, das bei Johannes ueber Fenster und
+ * Info-Fenster lag (Screenshot zu 1.4.2). Darum vor jedem
+ * Malen (MSG_VIS_DRAW und BeginDirect): Raster voll
+ * (SDM_100), Muster fest (PT_SOLID), Mischart Kopieren
+ * (MM_COPY). Farben und Schrift setzen die Malfunktionen
+ * ohnehin selbst; die Grafikseite stellt ihre Fuellmuster
+ * danach wie bisher selbst ein und zurueck.
+ */
+static void
+ResetDrawingState(GStateHandle gs)
+{
+    GraphicPattern solid;
+
+    if (!gs) return;
+    GrSetAreaMaskSys(gs, SDM_100);
+    GrSetLineMaskSys(gs, SDM_100);
+    GrSetTextMaskSys(gs, SDM_100);
+    GrSetMixMode(gs, MM_COPY);
+    solid.HP_type = PT_SOLID;
+    solid.HP_data = 0;
+    GrSetAreaPattern(gs, solid);
+}
+
 static GStateHandle
 BeginDirect(optr obj)
 {
-    GStateHandle gs = @call obj::MSG_VIS_VUP_CREATE_GSTATE();
+    GStateHandle gs;
+
+    /* Modaler Info-Dialog offen (Version 1.4.3): nicht direkt
+     * malen, sonst geraet der Zeichenpfad unter den Dialog
+     * (Muster Wimmelbildpuzzle 1.1.2). Alle Aufrufer pruefen
+     * NullHandle bereits und lassen das Malen dann entfallen;
+     * nach dem Schliessen zeichnet MSG_GT_PAGE_INFO_CLOSED
+     * die ganze Seite neu. */
+    if (infoModal) return NullHandle;
+    gs = @call obj::MSG_VIS_VUP_CREATE_GSTATE();
     if (gs) {
+        ResetDrawingState(gs);
         ApplyPageTransform(gs);
     }
     return gs;
@@ -5097,6 +5222,16 @@ BeginDirect(optr obj)
 {
     UpdateWindowSizes(GrGetWinHandle(gstate));
     GrSaveState(gstate);
+    /* Zeichen-Zustand zuruecksetzen (Version 1.4.3): kein
+     * geerbtes Schraffur-Raster der modalen Oberflaeche,
+     * siehe ResetDrawingState. GrRestoreState unten gibt den
+     * GState danach unveraendert an die UI zurueck. */
+    ResetDrawingState(gstate);
+    /* Immer die ganze Seite malen (1.4.4): Die Clip-Region
+     * begrenzt die Ausgabe auf den freigelegten Teil, so
+     * bleibt kein schraffierter Streifen aus (Wimmelbild
+     * 1.1.3). Darum braucht das Info-Schliessen kein
+     * eigenes Voll-Neuzeichnen mehr. */
     GrSetAreaColor(gstate, CF_INDEX, C_LIGHT_GRAY, 0, 0);
     GrFillRect(gstate, 0, 0, (sword) docW, (sword) docH);
     DrawAll(gstate);
@@ -5120,6 +5255,8 @@ BeginDirect(optr obj)
 {
     word oldPage = curPage;
 
+    if (infoModal) return;   /* Info offen: Seite ruht (1.4.5) */
+
     if (page < NUM_TABS) {
         lastTab = page;
         @send GTPageList::MSG_GEN_ITEM_GROUP_SET_SINGLE_SELECTION(page, FALSE);
@@ -5141,7 +5278,11 @@ BeginDirect(optr obj)
         @send GTView::MSG_GEN_VIEW_SET_ORIGIN(0, viewOriginX);
     }
     UpdateFontFrameOffset();
-    @call self::MSG_VIS_REDRAW_ENTIRE_OBJECT();
+    /* Solange Info offen ist, nicht voll neu malen (1.4.4):
+     * Der freigelegte Teil kommt ueber MSG_VIS_DRAW. */
+    if (!infoModal) {
+        @call self::MSG_VIS_REDRAW_ENTIRE_OBJECT();
+    }
 }
 
 /*
@@ -5156,7 +5297,7 @@ BeginDirect(optr obj)
 /* Hilfe-Kontexte je Seite (in der Hilfedatei als Kontext anlegen) */
 /*
  * Hilfekontext je Seite in Seitenreihenfolge; die Namen müssen als
- * Kontexte in der Hilfedatei FGTest Hilfe angelegt sein.
+ * Kontexte in der Hilfedatei FreeGEOS Test Hilfe angelegt sein.
  */
 static const char * const helpContexts[10] = {
     "Uebersicht", "System", "Speicher", "Bildschirm", "GEOS",
@@ -5174,11 +5315,107 @@ static const char * const helpContexts[10] = {
 }
 
 /*
- * Info-Nachricht: den Info-Dialog öffnen lassen.
+ * Info-Nachricht: infoModal setzen und den nicht-modalen
+ * Info-Dialog oeffnen lassen (Version 1.4.5). Solange er
+ * offen ist, malt BeginDirect nicht direkt und Eingaben
+ * ruhen; MSG_VIS_DRAW setzt seinen Zeichen-Zustand zurueck
+ * (ResetDrawingState).
  */
 @method GTPageClass, MSG_GT_PAGE_INFO
 {
-    @send GTAboutDialog::MSG_GEN_INTERACTION_INITIATE();
+    if (infoModal) return;   /* nicht doppelt oeffnen (1.4.5) */
+    infoModal = TRUE;
+    @call GTAboutDialog::MSG_GEN_INTERACTION_INITIATE();
+}
+
+/*
+ * Info geschlossen (OK-Klick wie ESC, Version 1.4.4):
+ * infoModal loeschen und nur Fokus und Ziel an die Ansicht
+ * zurueckgeben. Kein Voll-Neuzeichnen und kein BringToTop
+ * mehr, siehe Begruendung in der Methode.
+ */
+@method GTPageClass, MSG_GT_PAGE_INFO_CLOSED
+{
+    infoModal = FALSE;
+    /* Kein BringToTop und kein Voll-Neuzeichnen mehr (1.4.4,
+     * Muster Wimmelbildpuzzle 1.1.3): Die Schraffur ist die
+     * von der Oberflaeche als ungueltig markierte Flaeche.
+     * Das synchrone MSG_VIS_REDRAW_ENTIRE_OBJECT beim
+     * Schliessen malte die ganze Seite, waehrend der Dialog
+     * noch abgebaut wurde, und das BringToTop invalidierte
+     * Titel- und Menueleiste dazu; auf Johannes' langsamerem
+     * System stand diese ungueltige Flaeche als Schraffurband
+     * samt Diagonale noch, als das Info-Fenster schon wieder
+     * offen war (Screenshot zu 1.4.3, zweites Oeffnen). Den
+     * freigelegten Teil meldet die Oberflaeche selbst ueber
+     * MSG_VIS_DRAW, das immer die ganze Seite malt und von
+     * der Clip-Region auf den freigelegten Teil begrenzt
+     * wird. Hier nur Tastatur und Ziel zurueckholen, per
+     * @send also erst nach dem Abbau des Dialogs. */
+    @send GTView::MSG_META_GRAB_FOCUS_EXCL();
+    @send GTView::MSG_META_GRAB_TARGET_EXCL();
+    /* Voll-Neuzeichnen, aber eingereiht statt synchron
+     * (1.4.5, Muster Wimmelbildpuzzle 1.1.4 Tick): Langsam in
+     * Basebox (3000 Zyklen) blieb ohne es ab dem zweiten
+     * Info-Oeffnen das Schraffurband stehen, auch nicht-modal;
+     * ein Seitenwechsel (Voll-Neuzeichnen) loeschte es. Als
+     * @send laeuft es erst nach dem Abbau des Dialogs und als
+     * eine Nachricht zu Ende, bevor ein erneutes Oeffnen
+     * drankommt - anders als das synchrone Malen in 1.4.3.
+     * Zweimaliges Melden (OK plus GTDialogClass) ist harmlos. */
+    @send self::MSG_VIS_REDRAW_ENTIRE_OBJECT();
+}
+
+/***********************************************************************
+ *              GTDialogClass: ESC und Schliessen melden (1.4.5)
+ * ZWECK:       Der Info-Dialog ist nicht mehr modal, darum
+ *              schliesst die Oberflaeche ihn nicht mehr von
+ *              selbst per ESC (ISUI tut das nur bei modalen
+ *              Ein-Knopf-Dialogen). ESC faengt diese Klasse
+ *              selbst ab wie bei IZL/Wimmelbildpuzzle. Jedes
+ *              Schliessen - OK, ESC oder Fensterkreuz - laeuft
+ *              ueber MSG_GEN_GUP_INTERACTION_COMMAND; dort
+ *              meldet sie MSG_GT_PAGE_INFO_CLOSED an die
+ *              Seite, damit infoModal faellt und Fokus/Ziel
+ *              zurueckkommen. OK schickt dieselbe Nachricht
+ *              zusaetzlich selbst; zweimal ist harmlos.
+ ***********************************************************************/
+static Boolean
+IsEscapePress(word character, word flags)
+{
+    byte shiftState = (byte) (flags >> 8);
+
+    return (flags & CF_FIRST_PRESS)
+        && !(shiftState & (SS_LCTRL | SS_RCTRL | SS_LALT | SS_RALT))
+        && (character >> 8) == CS_CONTROL
+        && (byte) character == VC_ESCAPE;
+}
+
+@method GTDialogClass, MSG_META_FUP_KBD_CHAR
+{
+    if (IsEscapePress(character, flags)) {
+        @send self::MSG_GEN_GUP_INTERACTION_COMMAND(IC_DISMISS);
+        return TRUE;
+    }
+    return @callsuper();
+}
+
+@method GTDialogClass, MSG_META_KBD_CHAR
+{
+    if (IsEscapePress(character, flags)) {
+        @send self::MSG_GEN_GUP_INTERACTION_COMMAND(IC_DISMISS);
+        return;
+    }
+    @callsuper();
+}
+
+@method GTDialogClass, MSG_GEN_GUP_INTERACTION_COMMAND
+{
+    if (command == IC_DISMISS || command == IC_OK ||
+        command == IC_INTERACTION_COMPLETE) {
+        @send GTPage::MSG_GT_PAGE_INFO_CLOSED();
+    }
+    return @callsuper();
 }
 
 /*
@@ -5188,7 +5425,9 @@ static const char * const helpContexts[10] = {
 @method GTPageClass, MSG_GT_PAGE_STATUS
 {
     statusMsg = msg;
-    @call self::MSG_VIS_REDRAW_ENTIRE_OBJECT();
+    if (!infoModal) {
+        @call self::MSG_VIS_REDRAW_ENTIRE_OBJECT();
+    }
 }
 
 /*
@@ -5202,6 +5441,8 @@ static const char * const helpContexts[10] = {
 @method GTPageClass, MSG_GT_PAGE_MEASURE
 {
     GStateHandle gs;
+
+    if (infoModal) return;   /* Info offen: nicht messen (1.4.5) */
 
     @call self::MSG_GT_PAGE_SET_PAGE(PG_LEISTUNG);
     statusMsg = STR(@StrMessungLaeuft);
@@ -5255,6 +5496,8 @@ static const char * const helpContexts[10] = {
     word lo = character & 0xff;
     Boolean ctrl = ((character >> 8) == CS_CONTROL);
     word n;
+
+    if (infoModal) return;   /* Info offen: Tasten ruhen (1.4.5) */
 
     /*
      * Eingabeseite: Einträge eine Stelle nach hinten schieben, neue
@@ -5376,6 +5619,8 @@ InRect(sword x, sword y, sword l, sword t, sword r, sword b)
     sword x = xPosition, y = yPosition;
     word  n;
 
+    if (infoModal) { retVal->flags = MRF_PROCESSED; return; }
+
     ToPage(&x, &y);
     retVal->flags = MRF_PROCESSED;
     @send GTView::MSG_META_GRAB_FOCUS_EXCL();
@@ -5465,6 +5710,8 @@ InRect(sword x, sword y, sword l, sword t, sword r, sword b)
 {
     sbyte w = GET_WHEEL_INFO(inputState);
     word  n, vr;
+
+    if (infoModal) { retVal->flags = MRF_PROCESSED; return; }
 
     retVal->flags = MRF_PROCESSED;
     wheelCount++;

@@ -1,5 +1,6 @@
-FreeGEOS Test 1.4 - Systeminformation und SDK-Vorfuehrung
+FreeGEOS Test 1.4.7 - Systeminformation und SDK-Vorfuehrung
 =========================================================
+Programmiert mit Hilfe von KI (Muse, ChatGPT und Claude)
 FreeGEOS-Ausgabe von "GeoWorks 1.x Test" (GWTEST.GEO)
 fuer FreeGEOS / PC/GEOS 2.x und neuer, geschrieben in GOC/C
 
@@ -7,6 +8,11 @@ INHALT
   fertig\           gtsfree.geo (normal) und gtsfreeec.geo (mit Fehlerpruefung)
                     -> nach WORLD kopieren; gebaut gegen FreeGEOS CI-latest
                     (Nov. 2026, Kernel-Protokoll 654, UI 743)
+                    FGTESTH.000 (29.848 Byte, echte GeoWrite-Hilfe,
+                    Langname "FreeGEOS Test Hilfe") -> nach
+                    USERDATA\HELP kopieren und eine alte
+                    "FGTest Hilfe" dort loeschen; F1/? oeffnet
+                    dann die Hilfe (Inhaltsverzeichnis TOC)
   GTSFree\          Projektordner fuer das FreeGEOS-SDK (flach, ohne
                     Unterordner, damit mkmf keine "Module" sieht)
     gtsfree.goc     Quelltext im GEOS-Zeichensatz (Mac Roman, Umlaute)
@@ -23,8 +29,9 @@ INHALT
   tools\            pcx2goc.py (PCX -> Moniker), to_geos.sh (UTF-8 -> GEOS)
   icon\             GTS1ICON.PCX
   hilfe\            HILFE-VORSCHLAG.TXT (UTF-8) und HILFE850.TXT (DOS-Codepage
-                    850, zum Einlesen in FreeGEOS): Vorschlag fuer den Inhalt
-                    der Hilfedatei "FGTest Hilfe" mit allen Kontextnamen
+                    850, zum Einlesen in FreeGEOS): Quelle der compilierten
+                    Hilfedatei "FreeGEOS Test Hilfe" (fertig\FGTESTH.000) mit allen
+                    Kontextnamen
 
 BAUEN (FreeGEOS-SDK, wie in der README von bluewaysw/pcgeos)
   1. GTSFree nach %LOCAL_ROOT%\Appl\GTSFree kopieren
@@ -92,14 +99,18 @@ FENSTER
   Druck und als Beispiel auf der Grafikseite. Menues und Info-
   Fenster folgen der Schrift des eingestellten UI-Stils.
 
-HILFE (echte FreeGEOS-Hilfe, in GeoWrite schreiben)
-  Name der Hilfedatei:   FGTest Hilfe
+HILFE (echte GeoWrite-Hilfe, liegt fertig bei)
+  Datei:                 fertig\FGTESTH.000 (29.848 Byte)
+  Name der Hilfedatei:   FreeGEOS Test Hilfe
   Ablage:                USERDATA\HELP\
   Kontexte (Namen der Hilfe-Kontexte im Dokument):
-    TOC          Inhaltsverzeichnis  (? in der Titelleiste)
+    TOC          Inhaltsverzeichnis  (? in der Titelleiste,
+                 Themennamen anklickbar; Bedienung, Bericht und
+                 Begriffe stehen als Abschnitte auf dieser Seite)
     Uebersicht, System, Speicher, Bildschirm, GEOS,
     Leistung, Grafik, Eingabe, Schriften, Klang
                  Hilfe zur jeweiligen Seite (Taste H, ? oder F1)
+  Quelle:                hilfe\HILFE-VORSCHLAG.TXT
 
 ZAHLEN UND DATUM
   Tausender- und Dezimaltrennzeichen sowie Datum/Uhrzeit kommen aus den
@@ -150,3 +161,22 @@ VERSIONEN
   1.4  Bildschirmschrift nur noch Systemschriften (Berkeley,
        Esquire, University, Bison) in echten Bitmap-Groessen
        statt URW Sans bei grosser Fensterskalierung
+  1.4.1 Info-Fenster um die Zeile "Programmiert mit Hilfe von
+       KI (Muse, ChatGPT und Claude)" ergaenzt
+  1.4.7 Info-Fenster nicht mehr modal (eigene
+       ESC-Klasse): 1.4.4 fror beim ersten
+       Info-Oeffnen ein, danach Schraffurband
+  1.4.4 Schraffurband samt Diagonale beim zweiten
+       Info-Oeffnen: Groessenmeldung ohne Aenderung
+       invalidiert die Seite nicht mehr, kein
+       BringToTop/Voll-Neuzeichnen beim Info-Schliessen
+  1.4.3 Schraffurband ueber Fenster und Info-Fenster
+       behoben: Zeichen-Zustand wird vor jedem Malen
+       zurueckgesetzt, kein Direkt-Malen bei offenem
+       Info-Fenster, OK-Knopf mit @VMO_CANCEL (ESC
+       schliesst nur die Info), Fokus zurueck ans
+       Hauptfenster
+  1.4.2 Hilfe-Fehler HP-02: Hilfe heisst jetzt eindeutig
+       "FreeGEOS Test Hilfe" (FGTESTH.000) statt "FGTest
+       Hilfe" (GTSFREE.000), mit Kontext TOC neu erzeugt;
+       alte "FGTest Hilfe" in USERDATA\HELP loeschen

@@ -1,6 +1,6 @@
 ##############################################################################
 #
-#  PROJEKT:   FreeGEOS Test 1.4
+#  PROJEKT:   FreeGEOS Test 1.4.7
 #             FreeGEOS-Ausgabe von "GeoWorks 1.x Test" (GWTEST.GEO)
 #  DATEI:     gtsfree.gp  -  Geode-Parameter fuer den GLUE-Linker
 #
@@ -36,3 +36,4 @@ resource StringsUI    lmem read-only shared
 
 export GTContentClass
 export GTPageClass
+export GTDialogClass

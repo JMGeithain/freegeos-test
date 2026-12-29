@@ -1,5 +1,11 @@
 # FreeGEOS Test
 
+**Version 1.4.7 (29. Dezember 2026):** Ursache des Schraffurbands beim wiederholten Info-Öffnen gefunden und behoben: Der GString des Info-Logos fehlte die Endemarke `GSEndString()` (die Programmsymbole hatten sie schon). Minimal-App unter ISUI 1280×1024: ohne Endemarke 8/8 Varianten mit Artefakten ab dem 2. Öffnen, mit Endemarke zweimal 5× pixelgleich sauber, Logo sichtbar und transparent; PackBits, Moniker in Interface, ohne Maske, color4, kleineres Logo und GIT_NOTIFICATION blieben alle fehlerhaft. Nur diese eine Zeile im Logo plus Versionsnummer geändert, sonst unverändert. Lokal, nichts hochgeladen; Johannes' Retest entscheidet.
+
+> **Version 1.4.5** (29. Dezember 2026): Info-Fenster nicht mehr modal (Muster Wimmelbildpuzzle 1.1.4, eigene ESC-Klasse GTDialogClass). Bei Johannes fror 1.4.4 beim ersten Info-Öffnen ein (untere Hälfte leer), nach Neustart Schraffurband. Ohne GIA_MODAL deaktiviert/schraffiert die Oberfläche das Hauptfenster nicht; Eingaben sperrt das Programm selbst (infoModal), ESC/Fensterkreuz schließen nur die Info. Hilfe `fertig/FGTESTH.000` unverändert nach `USERDATA\HELP`, alte „FGTest Hilfe“ dort löschen. Lokal, nichts hochgeladen; Johannes' Retest entscheidet.
+>
+> **Version 1.4.4** (29. Dezember 2026): Schraffurband samt Diagonale auch in 1.4.3 noch sichtbar (Johannes' Screenshot, zweites Info-Öffnen). In Basebox mit 3000 Zyklen reproduziert: Jede Größenmeldung der Ansicht invalidierte die Seite, auch ohne Größenänderung beim Info-Öffnen/-Schließen; die Oberfläche schraffiert die ungültige Fläche, bis das verzögerte Neumalen läuft. Jetzt invalidiert nur eine echte Größen-/Dokumentänderung; dazu kein BringToTop/Voll-Neuzeichnen beim Info-Schließen und kein Voll-Neuzeichnen bei Seitenwechsel/Status bei offener Info. Info bei 3000 Zyklen dreimal sauber, ESC/Seite 2/F1 geprüft. Hilfe `fertig/FGTESTH.000` unverändert nach `USERDATA\HELP`, alte „FGTest Hilfe“ dort löschen. Lokal, nichts hochgeladen; Johannes' Retest entscheidet.
+
 **Systeminformation und Vorführung des FreeGEOS-SDK** – geschrieben in GOC/C für FreeGEOS (PC/GEOS 2.x und neuer).
 
 FreeGEOS Test liest aus, auf welchem Rechner oder Emulator FreeGEOS läuft (DOSBox, Basebox, 86Box, QEMU …), zeigt alles auf zehn Seiten an, speichert, kopiert und druckt den Bericht und führt dabei vor, was mit dem FreeGEOS-SDK möglich ist.
@@ -32,12 +38,12 @@ Weitere Tasten: N/P blättern, Pfeile, +/-, Bild auf/ab, Pos1/Ende, Mausrad roll
 - GEOS.INI, Laendereinstellungen (`LocalFormatDateTime`, `LocalGetNumericFormat`)
 - `GrEnumFonts`, Bitmap-Größen aus den `.FNT`-Dateien, TrueType-Namen aus den `.TTF`-Dateien
 - Sound-Bibliothek (`SoundAllocMusic`), Math-Bibliothek, Timer
-- echte FreeGEOS-Hilfe (Kontexte je Seite), alle Texte in einer Ressource für den ResEdit
+- echte GeoWrite-Hilfe `fertig/FGTESTH.000` (Langname „FreeGEOS Test Hilfe“, Kontexte TOC und je Seite; Bedienung, Bericht und Begriffe als Abschnitte auf der TOC-Seite), alle Texte in einer Ressource für den ResEdit
 - BIOS-, DOS-, VESA-, XMS- und EMS-Abfragen, CPUID per Watcom `#pragma aux`
 
 ## Installation
 
-`fertig/gtsfree.geo` (oder die Fehlerprüf-Version `gtsfreeec.geo`) in den Ordner `WORLD` der FreeGEOS-Installation kopieren. Gebaut gegen FreeGEOS CI-latest (Nov. 2026).
+`fertig/gtsfree.geo` (oder die Fehlerprüf-Version `gtsfreeec.geo`) in den Ordner `WORLD` der FreeGEOS-Installation kopieren und die echte GeoWrite-Hilfe `fertig/FGTESTH.000` (29.848 Byte, Langname „FreeGEOS Test Hilfe“; alte „FGTest Hilfe“ in `USERDATA\HELP` löschen) in den Ordner `USERDATA\HELP`; dann öffnen das Fragezeichen in der Titelleiste das Inhaltsverzeichnis (TOC, mit anklickbaren Themennamen) und H/?/F1 die Hilfe zur jeweiligen Seite. Gebaut gegen FreeGEOS CI-latest (Nov. 2026).
 
 ## Bauen
 
@@ -59,9 +65,10 @@ pmake gtsfree.geo    (normale Version)
 |---|---|
 | `GTSFree/` | Projekt für das SDK (gtsfree.goc, gtsfree.gp, Icons, Logo) |
 | `quelle-utf8/` | Quelltext in UTF-8 |
-| `fertig/` | fertige gtsfree.geo und gtsfreeec.geo |
-| `hilfe/` | Vorschlag für die Hilfedatei „FGTest Hilfe“ mit allen Kontexten |
+| `fertig/` | fertige gtsfree.geo und gtsfreeec.geo (nach `WORLD`) sowie FGTESTH.000, die echte GeoWrite-Hilfe (nach `USERDATA\HELP`) |
+| `hilfe/` | Quelle der Hilfedatei „FreeGEOS Test Hilfe“ mit allen Kontexten (HILFE-VORSCHLAG.TXT in UTF-8, HILFE850.TXT in CP850) |
 | `icon/` | Programmsymbol GTS1ICON.PCX |
+| `bilder/` | Hilfe-Screenshots (hilfe-toc.png, hilfe-system.png, farbkorrigiert) |
 | `tools/` | pcx2goc.py (PCX → GEOS-Moniker), to_geos.sh |
 
 Ausführliche Beschreibung: [LIESMICH.TXT](LIESMICH.TXT)
