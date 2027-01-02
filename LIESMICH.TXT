@@ -1,5 +1,5 @@
-FreeGEOS Test 1.4.7 - Systeminformation und SDK-Vorfuehrung
-=========================================================
+FreeGEOS Test 1.4.8 - Systeminformation und SDK-Vorfuehrung
+===========================================================
 Programmiert mit Hilfe von KI (Muse, ChatGPT und Claude)
 FreeGEOS-Ausgabe von "GeoWorks 1.x Test" (GWTEST.GEO)
 fuer FreeGEOS / PC/GEOS 2.x und neuer, geschrieben in GOC/C
@@ -11,8 +11,8 @@ INHALT
                     FGTESTH.000 (29.848 Byte, echte GeoWrite-Hilfe,
                     Langname "FreeGEOS Test Hilfe") -> nach
                     USERDATA\HELP kopieren und eine alte
-                    "FGTest Hilfe" dort loeschen; F1/? oeffnet
-                    dann die Hilfe (Inhaltsverzeichnis TOC)
+                    "FGTest Hilfe" dort loeschen; F1 oeffnet dann
+                    die Hilfe zur aktuellen Seite
   GTSFree\          Projektordner fuer das FreeGEOS-SDK (flach, ohne
                     Unterordner, damit mkmf keine "Module" sieht)
     gtsfree.goc     Quelltext im GEOS-Zeichensatz (Mac Roman, Umlaute)
@@ -163,6 +163,8 @@ VERSIONEN
        statt URW Sans bei grosser Fensterskalierung
   1.4.1 Info-Fenster um die Zeile "Programmiert mit Hilfe von
        KI (Muse, ChatGPT und Claude)" ergaenzt
+  1.4.8 F1 oeffnet die Hilfe zur aktuellen Seite wie
+       H und ?, nicht mehr nur das Inhaltsverzeichnis
   1.4.7 Info-Fenster nicht mehr modal (eigene
        ESC-Klasse): 1.4.4 fror beim ersten
        Info-Oeffnen ein, danach Schraffurband

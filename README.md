@@ -1,5 +1,7 @@
 # FreeGEOS Test
 
+**Version 1.4.8 (2. Januar 2027):** F1 öffnet jetzt wirklich die Hilfe zur aktuellen Seite, genau wie H und ?, nicht mehr nur das Inhaltsverzeichnis. Dafür trägt das Programm das Thema kurz vorher an der Ansicht ein (`ATTR_GEN_HELP_CONTEXT`) und benutzt denselben Weg wie das Fragezeichen, statt `HelpSendHelpNotification()` zu rufen.
+
 **Version 1.4.7 (29. Dezember 2026):** Ursache des Schraffurbands beim wiederholten Info-Öffnen gefunden und behoben: Der GString des Info-Logos fehlte die Endemarke `GSEndString()` (die Programmsymbole hatten sie schon). Minimal-App unter ISUI 1280×1024: ohne Endemarke 8/8 Varianten mit Artefakten ab dem 2. Öffnen, mit Endemarke zweimal 5× pixelgleich sauber, Logo sichtbar und transparent; PackBits, Moniker in Interface, ohne Maske, color4, kleineres Logo und GIT_NOTIFICATION blieben alle fehlerhaft. Nur diese eine Zeile im Logo plus Versionsnummer geändert, sonst unverändert. Lokal, nichts hochgeladen; Johannes' Retest entscheidet.
 
 > **Version 1.4.5** (29. Dezember 2026): Info-Fenster nicht mehr modal (Muster Wimmelbildpuzzle 1.1.4, eigene ESC-Klasse GTDialogClass). Bei Johannes fror 1.4.4 beim ersten Info-Öffnen ein (untere Hälfte leer), nach Neustart Schraffurband. Ohne GIA_MODAL deaktiviert/schraffiert die Oberfläche das Hauptfenster nicht; Eingaben sperrt das Programm selbst (infoModal), ESC/Fensterkreuz schließen nur die Info. Hilfe `fertig/FGTESTH.000` unverändert nach `USERDATA\HELP`, alte „FGTest Hilfe“ dort löschen. Lokal, nichts hochgeladen; Johannes' Retest entscheidet.

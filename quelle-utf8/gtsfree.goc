@@ -1163,13 +1163,13 @@ static const char *modelNames[8];
     GI_visMoniker = "FreeGEOS Test";
 }
 @object GenGlyphClass GTAboutLine2 = {
-    GI_visMoniker = "Version 1.4.7";
+    GI_visMoniker = "Version 1.4.8";
 }
 @object GenGlyphClass GTAboutLogoGlyph = {
     GI_visMoniker = list { @GTAboutLogo };
 }
 @object GenGlyphClass GTAboutLine4 = {
-    GI_visMoniker = "2026 © by Möllerjaner";
+    GI_visMoniker = "2026-27 © by Möllerjaner";
 }
 @object GenGlyphClass GTAboutLine5 = {
     GI_visMoniker = "Johannes Möller, Syhra";
@@ -5311,7 +5311,8 @@ static const char * const helpContexts[10] = {
  */
 @method GTPageClass, MSG_GT_PAGE_HELP
 {
-    HelpSendHelpNotification(HT_NORMAL_HELP, "TOC", HELP_FILE);
+    /* wie das Fragezeichen: Inhaltsverzeichnis, ueber das Hauptfenster */
+    @send GTPrimary::MSG_META_BRING_UP_HELP();
 }
 
 /*
@@ -5483,6 +5484,38 @@ IsEscapePress(word character, word flags)
     @call self::MSG_VIS_REDRAW_ENTIRE_OBJECT();
 }
 
+/***********************************************************************
+ *              ShowPageHelp
+ ***********************************************************************
+ * ZWECK:       Hilfeseite zur gerade sichtbaren Ansicht oeffnen
+ * AUFGERUFEN:  Taste F1 (Tastaturauswertung und MSG_META_BRING_UP_HELP)
+ * ABLAUF:      1. Name des Themas als ATTR_GEN_HELP_CONTEXT an der Ansicht
+ *                 eintragen (ersetzt einen frueheren Eintrag)
+ *              2. Ansicht ihre Hilfe zeigen lassen. Die Hilfedatei findet
+ *                 die Oberflaeche selbst ueber ATTR_GEN_HELP_FILE.
+ * HINWEIS:     HelpSendHelpNotification() benutzen wir nicht: Von hier aus
+ *              gerufen, blieb das Hilfefenster im Test einfach zu.
+ ***********************************************************************/
+static void
+ShowPageHelp(void)
+{
+    char context[24];           /* Name des Themas, hoechstens 20 Zeichen */
+
+    strcpy(context, helpContexts[curPage]);
+    /* @call wartet, bis der Name uebernommen ist; +1 fuer die Null am Ende */
+    @call GTView::MSG_META_ADD_VAR_DATA(ATTR_GEN_HELP_CONTEXT,
+                                       strlen(context) + 1, context);
+    @send GTView::MSG_META_BRING_UP_HELP();
+}
+
+/* F1: Die Oberflaeche faengt die Taste meist selbst ab und schickt dann diese
+ * Nachricht an den Inhalt der Ansicht. Ohne diese Methode ginge sie weiter
+ * ans Hauptfenster, und es kaeme immer nur das Inhaltsverzeichnis. */
+@method GTContentClass, MSG_META_BRING_UP_HELP
+{
+    ShowPageHelp();
+}
+
 /* Tastatur */
 /*
  * Taste auf der Seite (von GTContent weitergereicht): auf der
@@ -5585,7 +5618,7 @@ IsEscapePress(word character, word flags)
     } else if ((!ctrl && (lo == 'h' || lo == 'H' || lo == '?')) ||
                (ctrl && lo == VC_F1)) {
         /* Taste H, ? oder F1: Hilfe zur aktuellen Seite */
-        HelpSendHelpNotification(HT_NORMAL_HELP, helpContexts[curPage], HELP_FILE);
+        ShowPageHelp();
     } else if (!ctrl && (lo == 'i' || lo == 'I')) {
         @send self::MSG_GT_PAGE_INFO();
     } else if (ctrl && lo == VC_ESCAPE) {
