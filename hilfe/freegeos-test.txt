@@ -1,0 +1,173 @@
+# TOC | FreeGEOS Test – Hilfe
+FreeGEOS Test zeigt, auf welchem Rechner oder Emulator FreeGEOS läuft, und führt vor, was mit dem FreeGEOS-SDK möglich ist. F1 zeigt die Hilfe zur aktuellen Seite.
+> Übersicht -> Uebersicht
+> System: Prozessor, BIOS, DOS -> System
+> Speicher -> Speicher
+> Bildschirm -> Bildschirm
+> GEOS: Version und Geräte -> GEOS
+> Leistung messen -> Leistung
+> Grafik -> Grafik
+> Eingabe: Tasten und Maus -> Eingabe
+> Schriften -> Schriften
+> Klang -> Klang
+> Bedienung und Tasten -> Bedienung
+> Bericht speichern und drucken -> Bericht
+> Begriffe -> Begriffe
+
+# Uebersicht | Übersicht
+Die erste Seite fasst das Wichtigste zusammen:
+* **Rechner:** der erkannte Emulator (z. B. DOSBox, Basebox, 86Box, QEMU) oder der Rechnertyp laut BIOS
+* **Prozessor:** Prozessorklasse, von 8086 bis Pentium 4 und neuer
+* **Rechenkoprozessor:** ob ein mathematischer Koprozessor vorhanden ist
+* **Geschwindigkeit:** Index im Vergleich zum IBM PC/XT (= 1,0)
+* **Arbeitsspeicher:** konventioneller und erweiterter Speicher
+* **Grafik:** Auflösung und Farbtiefe
+* **FreeGEOS:** Version des Systemkerns
+* **DOS:** DOS-Version und Hersteller
+* **Datum und Uhrzeit:** im Format Ihrer FreeGEOS-Voreinstellungen
+Unter **Dieses Programm** steht die aktuelle Fenstergröße.
+Mehr Einzelheiten: [System](System), [Speicher](Speicher), [Bildschirm](Bildschirm) und [GEOS](GEOS)
+
+# System | System
+**Prozessor**
+* **Typ:** Prozessorklasse
+* **Hersteller (CPUID):** z. B. GenuineIntel oder AuthenticAMD, nur bei Prozessoren mit dem Befehl CPUID (ab später 486)
+* **Familie/Modell/Stufe:** die genaue Kennung des Prozessors
+* **Bezeichnung:** der Klartextname, falls der Prozessor ihn liefert
+* **Rechenkoprozessor:** "integriert" bedeutet im Prozessor eingebaut
+* **Schleifen pro Sekunde:** eigene kurze Messung beim Programmstart
+* **Geschwindigkeitsindex:** Messung des FreeGEOS-Kernels. Ein IBM PC/XT mit 4,77 MHz hat den Wert 1,0.
+**BIOS und Emulator**
+Emulatoren hinterlassen eine Kennung im BIOS. FreeGEOS Test sucht danach und zeigt die gefundene Zeile als BIOS-Kennung an. Dazu kommen das BIOS-Datum und das Modell-Byte (FCh = AT-kompatibel).
+**Ausstattung**
+Diskettenlaufwerke, Festplatten, serielle (COM) und parallele (LPT) Schnittstellen mit ihren Adressen sowie die Art der Tastatur.
+**DOS**
+* DOS-Version und Hersteller, dazu die "wahre" Version (bei MS-DOS 5 und neuer)
+* das aktuelle Laufwerk und der freie Platz auf dem GEOS-Laufwerk
+* ob Windows läuft
+* die Umgebungsvariablen COMSPEC (Kommandoprozessor) und BLASTER (Soundkarte)
+
+# Speicher | Speicher
+**Konventioneller Speicher:** der Speicher unterhalb von 640 KB, gemeldet vom BIOS (INT 12h).
+**Erweiterungsspeicher**
+* **Laut CMOS:** was im CMOS-Speicher eingetragen ist
+* **INT 15h, Funktion 88h:** was das BIOS meldet. 0 KB bedeutet meist, dass ein XMS-Treiber den Speicher übernommen hat.
+**XMS und EMS:** Version und freier Speicher des XMS-Treibers (z. B. HIMEM.SYS) und des EMS-Treibers (z. B. EMM386), falls vorhanden.
+**GEOS-Speicherverwaltung**
+* **Heap gesamt:** Speicher, den FreeGEOS für Programme verwaltet
+* **Größter freier Block:** der größte zusammenhängende freie Bereich
+* **Handles:** Verwaltungseinträge für Speicherblöcke (gesamt und frei)
+* **Geladene Geodes:** Programme, Bibliotheken und Treiber
+* **Auslagerung:** Datei und Größe für ausgelagerten Speicher laut GEOS.INI
+Siehe auch: [Begriffe](Begriffe)
+
+# Bildschirm | Bildschirm
+* **GEOS-Bildschirmtreiber:** Gerät und Treiber aus der GEOS.INI, der Farbmodus (16 Farben, 256 Farben oder Echtfarben) und die Bildschirmgröße, die FreeGEOS verwendet.
+* **Grafikkarte:** der aktuelle Videomodus, Auflösung und Farbtiefe. Mit VESA-BIOS zeigt das Programm auch dessen Version, den Hersteller der Grafikkarte, Anbieter und Produkt sowie die Größe des Videospeichers.
+* **Programmfenster:** die Größe des Fensters von FreeGEOS Test in Bildpunkten.
+
+# GEOS | GEOS
+* **Version:** die Versionen des FreeGEOS-Kernels und der Benutzeroberfläche mit ihrer Protokollnummer und der Ordner, in dem FreeGEOS installiert ist.
+* **Oberfläche:** spezifische UI (z. B. motif.geo oder isui.geo), Systemschrift, Hintergrundbild und die Programme, die beim Start automatisch geladen werden.
+* **Geräte:** Tastatur, Maus und Drucker, wie sie in der GEOS.INI eingetragen sind, und ob der Stift-Modus eingeschaltet ist.
+
+# Leistung | Leistung messen
+Oben stehen die Werte des Prozessors: Schleifen pro Sekunde und der Geschwindigkeitsindex (IBM PC/XT = 1,0).
+Klicken Sie auf **Jetzt messen** oder drücken Sie M. Jede Messung dauert etwa eine halbe Sekunde, insgesamt einige Sekunden. Im Testfeld sehen Sie dabei, was gezeichnet wird.
+**Gemessen werden**
+* **Gleitkomma:** Rechnungen mit Kommazahlen pro Sekunde (Math-Bibliothek von FreeGEOS)
+* **Rechtecke, Texte, Ellipsen, Bitmaps:** Zeichenvorgänge pro Sekunde mit dem GEOS-Grafiksystem
+* **Speicherblöcke:** Anlegen und Freigeben von Speicher pro Sekunde
+* **Datei schreiben/lesen:** Tempo in KB pro Sekunde
+Für die Dateimessung legt das Programm kurz die Datei STATE\FGTEST.TMP an und löscht sie danach wieder.
+**Tipp:** Vergleichen Sie die Werte mit verschiedenen Emulator-Einstellungen, z. B. der Zahl der Zyklen in DOSBox oder Basebox.
+
+# Grafik | Grafik
+Diese Seite führt die Grafikbefehle von FreeGEOS vor:
+* **16 Systemfarben:** die Standardpalette
+* **RGB-Verläufe:** Rot, Grün, Blau und Grau in 64 Stufen. Bei 16 oder 256 Farben werden sie gerastert.
+* **Formen:** Rechtecke, abgerundete Rechtecke, Ellipsen, Kreisausschnitt, Stern, Linienstärken, gestrichelte und gepunktete Linien
+* **Füllmuster:** die eingebauten Muster des Systems
+* **Schriften und Stile:** fett, kursiv, unterstrichen, durchgestrichen, Umriss und verschiedene Größen
+* **Gedrehter Text:** Text in 45-Grad-Schritten
+* **Bitmaps:** Bilder mit 1 Bit, 4 Bit mit Maske und 24 Bit
+* **Zeichensatz:** Umlaute, ß, Euro-Zeichen und Sonderzeichen
+
+# Eingabe | Eingabe
+**Tastatur:** Jede gedrückte Taste erscheint links in der Liste, die neueste oben.
+* **Nr.:** laufende Nummer
+* **Zeichen:** die Taste im Klartext, z. B. 'a', Esc, F1 oder Num * (Ziffernblock)
+* **CX:** der Zeichencode, den FreeGEOS meldet
+* **DL/DH:** Zeichen-Flags und Umschalttasten
+**Maus:** Rechts stehen die Position der Maus, die Zahl der Klicks, der letzte Klick, der Tastenzustand, wie oft losgelassen und gezogen wurde, und die Bewegungen des Mausrads.
+**Malfläche:** Zeichnen Sie mit gedrückter linker Maustaste. Die Linie folgt der Maus nur, solange die Taste gedrückt ist. Die Zeichnung bleibt erhalten, bis Sie das Programm beenden.
+**Hinweis:** Auf dieser Seite werden alle Tasten angezeigt statt ausgeführt. Wechseln Sie die Seite mit der Maus oder über das Menü **Seite**.
+
+# Schriften | Schriften
+Die Liste zeigt alle Schriften, die FreeGEOS kennt:
+* **Name:** der Name der Schrift
+* **Datei:** die Schriftdatei im Ordner USERDATA\FONT, z. B. LED.FNT, bei TrueType-Schriften TTF\NAME.TTF. "+2" bedeutet, dass zwei weitere Dateien (z. B. fett und kursiv) dazugehören.
+* **ID:** die Kennnummer der Schrift, dezimal und hexadezimal
+* **Art:** Bitmap, Nimbus oder TrueType
+* **Muster:** eine Probe mit Umlauten, ß und Euro-Zeichen in der Schrift selbst
+**Bitmap-Schriften** gibt es nur in bestimmten Größen. Diese stehen in der Spalte Art, z. B. "Bitmap 9/10/12/14/18". Das Muster wird in der passenden vorhandenen Größe gezeigt.
+**Umrissschriften** (Nimbus und TrueType) lassen sich in jeder Größe verwenden.
+**TrueType-Schriften** lädt FreeGEOS über den TrueType-Treiber aus dem Ordner USERDATA\FONT\TTF. Oben steht, ob der Treiber geladen ist und wie viele TTF-Dateien gefunden wurden.
+Dateien, die FreeGEOS nicht als Schrift übernommen hat, stehen am Ende der Liste mit dem Vermerk "nicht geladen". Mögliche Gründe:
+* Der Treiber ist nicht aktiv.
+* Die Datei ist zu groß oder zu alt.
+* FreeGEOS wurde nach dem Kopieren der Datei noch nicht neu gestartet.
+Fehlt in einer Schrift das Euro-Zeichen, erscheint an seiner Stelle ein anderes Zeichen.
+
+# Klang | Klang
+FreeGEOS Test spielt Klänge über die Sound-Bibliothek von FreeGEOS. Oben stehen der Synthesizer- und der Sample-Treiber aus der GEOS.INI sowie die Umgebungsvariable BLASTER der Soundkarte.
+**Abspielen**
+* **Ton A (440 Hz):** ein Ton von einer Sekunde
+* **Tonleiter C-Dur:** acht Töne aufwärts
+* **Alle meine Entchen:** ein bekanntes Kinderlied
+* **Akkord (3 Stimmen):** C, E und G gleichzeitig
+**Instrument:** Wählen Sie Klavier, Orgel, Flöte oder Xylophon und spielen Sie dann erneut.
+**Hinweis:** Mit dem PC-Lautsprecher klingen alle Instrumente gleich, und ein Akkord wird nicht gleichzeitig gespielt. Erst mit einer Soundkarte und dem passenden Treiber sind Instrumente und Akkorde zu hören.
+Erscheint eine Fehlermeldung, prüfen Sie die Soundeinstellungen in den FreeGEOS-Voreinstellungen.
+
+# Bedienung | Bedienung und Tasten
+**Seiten wählen**
+* Klicken Sie auf einen Reiter oben im Fenster, oder wählen Sie die Seite im Menü **Seite**.
+* **1** bis **9:** Seiten 1 bis 9, **0:** Klang
+* **N** oder **Leertaste:** nächste Seite, **P:** vorige Seite
+* **Esc:** zurück zur Übersicht
+**Rollen**, wenn eine Seite nicht ganz in das Fenster passt
+* Pfeiltasten nach oben und unten, **+** und **-**
+* **Bild auf** und **Bild ab**
+* Mausrad oder die blauen Pfeile am rechten Rand
+**Weitere Tasten**
+* **M:** [Leistung](Leistung) neu messen
+* **S:** [Bericht](Bericht) speichern
+* **K:** Bericht in die Zwischenablage kopieren
+* **H, ?, F1:** Hilfe zur aktuellen Seite
+* **I:** Info über FreeGEOS Test
+Auf der Seite [Eingabe](Eingabe) werden alle Tasten angezeigt statt ausgeführt.
+**Fenstergröße:** Das Fenster startet maximiert, der Inhalt wächst mit. Ist es kleiner als 640 x 460 Bildpunkte, erscheinen Rollbalken. Bei großen Fenstern wechselt die Schrift von Esquire auf eine Umrissschrift, damit sie scharf bleibt.
+
+# Bericht | Bericht speichern und drucken
+Die Seiten 1 bis 6 bilden zusammen den Systembericht. Die Befehle stehen im Menü **Datei**.
+* **Bericht speichern** (S) schreibt den Bericht als reinen Text in die Datei DOCUMENT\FGTEST.TXT. Sie können ihn mit jedem Texteditor öffnen, auch unter DOS oder Windows.
+* **In Zwischenablage kopieren** (K): In GeoWrite oder im Notizblock fügen Sie ihn mit Bearbeiten, Einfügen ein. Zwischen Bezeichnung und Wert steht ein Tabulator, so lässt sich der Text leicht als Tabelle ausrichten.
+* **Drucken** druckt den ganzen Bericht auf A4 mit Seitenzahlen und Datum. Mit einem PDF-Druckertreiber entsteht so eine PDF-Datei.
+* **Neu messen** misst die Leistung neu. Die Werte erscheinen danach auch im Bericht.
+
+# Begriffe | Begriffe
+* **BIOS:** Grundprogramm des Rechners, meldet Ausstattung und Speicher
+* **Bitmap-Schrift:** Schrift aus fertigen Bildpunkten in festen Größen
+* **CPUID:** Befehl neuerer Prozessoren, der Hersteller und Typ angibt
+* **DOSBox, Basebox:** Emulatoren, die einen DOS-PC nachbilden. FreeGEOS läuft darin wie auf einem echten Rechner.
+* **EMS:** Expanded Memory, Zusatzspeicher über ein Fenster unterhalb von 1 MB (z. B. EMM386)
+* **Font-ID:** Kennnummer einer Schrift in FreeGEOS. TrueType-Schriften beginnen mit 5xxxh.
+* **Geode:** ein FreeGEOS-Programm, eine Bibliothek oder ein Treiber
+* **GEOS.INI:** die Einstellungsdatei von FreeGEOS
+* **Handle:** Verwaltungseintrag von FreeGEOS für einen Speicherblock oder eine Datei
+* **Heap:** der Speicher, den FreeGEOS für Programme verwaltet
+* **Umrissschrift:** Schrift aus Umrissen, in jeder Größe scharf (Nimbus, TrueType)
+* **VESA:** Standard für Grafikkarten mit höheren Auflösungen und mehr Farben
+* **XMS:** Extended Memory, Speicher oberhalb von 1 MB (z. B. HIMEM.SYS)
+* **Zwischenablage:** Ablage zum Kopieren und Einfügen zwischen Programmen

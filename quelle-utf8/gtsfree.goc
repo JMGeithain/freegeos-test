@@ -123,7 +123,7 @@
  * alten Fassung verwechselt werden; die alte "FGTest Hilfe" in
  * USERDATA\HELP loeschen. Der Kontext TOC steht in der Datei,
  * erzeugt mit hilfe-generator/hilfe_erzeugen.py aus
- * hilfe/HILFE-VORSCHLAG.TXT.
+ * hilfe/freegeos-test.txt.
  */
 #define HELP_FILE       "FreeGEOS Test Hilfe"
 /*

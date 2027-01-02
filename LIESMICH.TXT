@@ -8,7 +8,7 @@ INHALT
   fertig\           gtsfree.geo (normal) und gtsfreeec.geo (mit Fehlerpruefung)
                     -> nach WORLD kopieren; gebaut gegen FreeGEOS CI-latest
                     (Nov. 2026, Kernel-Protokoll 654, UI 743)
-                    FGTESTH.000 (29.848 Byte, echte GeoWrite-Hilfe,
+                    FGTESTH.000 (echte GeoWrite-Hilfe,
                     Langname "FreeGEOS Test Hilfe") -> nach
                     USERDATA\HELP kopieren und eine alte
                     "FGTest Hilfe" dort loeschen; F1 oeffnet dann
@@ -28,8 +28,8 @@ INHALT
   quelle-utf8\      derselbe Quelltext in UTF-8 zum Lesen/Bearbeiten
   tools\            pcx2goc.py (PCX -> Moniker), to_geos.sh (UTF-8 -> GEOS)
   icon\             GTS1ICON.PCX
-  hilfe\            HILFE-VORSCHLAG.TXT (UTF-8) und HILFE850.TXT (DOS-Codepage
-                    850, zum Einlesen in FreeGEOS): Quelle der compilierten
+  hilfe\            freegeos-test.txt (UTF-8, gebaut mit tools\hilfe.py):
+                    Quelle der compilierten
                     Hilfedatei "FreeGEOS Test Hilfe" (fertig\FGTESTH.000) mit allen
                     Kontextnamen
 
@@ -100,17 +100,17 @@ FENSTER
   Fenster folgen der Schrift des eingestellten UI-Stils.
 
 HILFE (echte GeoWrite-Hilfe, liegt fertig bei)
-  Datei:                 fertig\FGTESTH.000 (29.848 Byte)
+  Datei:                 fertig\FGTESTH.000
   Name der Hilfedatei:   FreeGEOS Test Hilfe
   Ablage:                USERDATA\HELP\
   Kontexte (Namen der Hilfe-Kontexte im Dokument):
     TOC          Inhaltsverzeichnis  (? in der Titelleiste,
-                 Themennamen anklickbar; Bedienung, Bericht und
-                 Begriffe stehen als Abschnitte auf dieser Seite)
+                 Themennamen anklickbar)
+    Bedienung, Bericht, Begriffe
     Uebersicht, System, Speicher, Bildschirm, GEOS,
     Leistung, Grafik, Eingabe, Schriften, Klang
                  Hilfe zur jeweiligen Seite (Taste H, ? oder F1)
-  Quelle:                hilfe\HILFE-VORSCHLAG.TXT
+  Quelle:                hilfe\freegeos-test.txt
 
 ZAHLEN UND DATUM
   Tausender- und Dezimaltrennzeichen sowie Datum/Uhrzeit kommen aus den

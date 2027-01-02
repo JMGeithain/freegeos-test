@@ -1,5 +1,8 @@
 # FreeGEOS Test
 
+**Hilfe neu gesetzt (2. Januar 2027):** Inhaltsverzeichnis mit eingerückten blauen Pfeilen, Schrift und Abstände wie in den Originalhilfen. Die Taste F1 und das Fragezeichen öffnen sie wie bisher. Am Programm ändert sich nichts, es genügt, `fertig/FGTESTH.000` nach `USERDATA\HELP` zu kopieren. Der Text steht in `hilfe/freegeos-test.txt`, gebaut wird mit
+`python3 tools/hilfe.py hilfe/freegeos-test.txt "FreeGEOS Test Hilfe" fertig/FGTESTH.000`.
+
 **Version 1.4.8 (2. Januar 2027):** F1 öffnet jetzt wirklich die Hilfe zur aktuellen Seite, genau wie H und ?, nicht mehr nur das Inhaltsverzeichnis. Dafür trägt das Programm das Thema kurz vorher an der Ansicht ein (`ATTR_GEN_HELP_CONTEXT`) und benutzt denselben Weg wie das Fragezeichen, statt `HelpSendHelpNotification()` zu rufen.
 
 **Version 1.4.7 (29. Dezember 2026):** Ursache des Schraffurbands beim wiederholten Info-Öffnen gefunden und behoben: Der GString des Info-Logos fehlte die Endemarke `GSEndString()` (die Programmsymbole hatten sie schon). Minimal-App unter ISUI 1280×1024: ohne Endemarke 8/8 Varianten mit Artefakten ab dem 2. Öffnen, mit Endemarke zweimal 5× pixelgleich sauber, Logo sichtbar und transparent; PackBits, Moniker in Interface, ohne Maske, color4, kleineres Logo und GIT_NOTIFICATION blieben alle fehlerhaft. Nur diese eine Zeile im Logo plus Versionsnummer geändert, sonst unverändert. Lokal, nichts hochgeladen; Johannes' Retest entscheidet.
@@ -40,12 +43,12 @@ Weitere Tasten: N/P blättern, Pfeile, +/-, Bild auf/ab, Pos1/Ende, Mausrad roll
 - GEOS.INI, Laendereinstellungen (`LocalFormatDateTime`, `LocalGetNumericFormat`)
 - `GrEnumFonts`, Bitmap-Größen aus den `.FNT`-Dateien, TrueType-Namen aus den `.TTF`-Dateien
 - Sound-Bibliothek (`SoundAllocMusic`), Math-Bibliothek, Timer
-- echte GeoWrite-Hilfe `fertig/FGTESTH.000` (Langname „FreeGEOS Test Hilfe“, Kontexte TOC und je Seite; Bedienung, Bericht und Begriffe als Abschnitte auf der TOC-Seite), alle Texte in einer Ressource für den ResEdit
+- echte GeoWrite-Hilfe `fertig/FGTESTH.000` (Langname „FreeGEOS Test Hilfe“, Kontexte TOC und je Seite, dazu Bedienung, Bericht und Begriffe), alle Texte in einer Ressource für den ResEdit
 - BIOS-, DOS-, VESA-, XMS- und EMS-Abfragen, CPUID per Watcom `#pragma aux`
 
 ## Installation
 
-`fertig/gtsfree.geo` (oder die Fehlerprüf-Version `gtsfreeec.geo`) in den Ordner `WORLD` der FreeGEOS-Installation kopieren und die echte GeoWrite-Hilfe `fertig/FGTESTH.000` (29.848 Byte, Langname „FreeGEOS Test Hilfe“; alte „FGTest Hilfe“ in `USERDATA\HELP` löschen) in den Ordner `USERDATA\HELP`; dann öffnen das Fragezeichen in der Titelleiste das Inhaltsverzeichnis (TOC, mit anklickbaren Themennamen) und H/?/F1 die Hilfe zur jeweiligen Seite. Gebaut gegen FreeGEOS CI-latest (Nov. 2026).
+`fertig/gtsfree.geo` (oder die Fehlerprüf-Version `gtsfreeec.geo`) in den Ordner `WORLD` der FreeGEOS-Installation kopieren und die echte GeoWrite-Hilfe `fertig/FGTESTH.000` (Langname „FreeGEOS Test Hilfe“; alte „FGTest Hilfe“ in `USERDATA\HELP` löschen) in den Ordner `USERDATA\HELP`; dann öffnen das Fragezeichen in der Titelleiste das Inhaltsverzeichnis (TOC, mit anklickbaren Themennamen) und H/?/F1 die Hilfe zur jeweiligen Seite. Gebaut gegen FreeGEOS CI-latest (Nov. 2026).
 
 ## Bauen
 
@@ -68,7 +71,7 @@ pmake gtsfree.geo    (normale Version)
 | `GTSFree/` | Projekt für das SDK (gtsfree.goc, gtsfree.gp, Icons, Logo) |
 | `quelle-utf8/` | Quelltext in UTF-8 |
 | `fertig/` | fertige gtsfree.geo und gtsfreeec.geo (nach `WORLD`) sowie FGTESTH.000, die echte GeoWrite-Hilfe (nach `USERDATA\HELP`) |
-| `hilfe/` | Quelle der Hilfedatei „FreeGEOS Test Hilfe“ mit allen Kontexten (HILFE-VORSCHLAG.TXT in UTF-8, HILFE850.TXT in CP850) |
+| `hilfe/` | Quelle der Hilfedatei „FreeGEOS Test Hilfe“ mit allen Kontexten (`freegeos-test.txt`, gebaut mit `tools/hilfe.py`) |
 | `icon/` | Programmsymbol GTS1ICON.PCX |
 | `bilder/` | Hilfe-Screenshots (hilfe-toc.png, hilfe-system.png, farbkorrigiert) |
 | `tools/` | pcx2goc.py (PCX → GEOS-Moniker), to_geos.sh |
